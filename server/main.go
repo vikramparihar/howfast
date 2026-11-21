@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"os"
 	"strings"
@@ -13,7 +14,7 @@ import (
 )
 
 func main() {
-	_ = godotenv.Load(".env")
+	loadEnv()
 
 	db, err := store.Open()
 	if err != nil {
@@ -21,9 +22,13 @@ func main() {
 	}
 	defer db.Close()
 	handlers.SetHistoryDB(db)
+	handlers.SetAuditDB(db)
 
 	e := echo.New()
 	e.HideBanner = true
+	// Trust X-Forwarded-For from reverse proxies so c.RealIP() returns the
+	// actual client IP rather than the proxy's address.
+	e.IPExtractor = echo.ExtractIPFromXFFHeader()
 
 	e.Use(middleware.Recover())
 	e.Use(middleware.Logger())
@@ -83,6 +88,24 @@ func corsConfig() middleware.CORSConfig {
 			echo.HeaderAccept,
 			"Range",
 		},
+	}
+}
+
+func loadEnv() {
+	raw, err := os.ReadFile(".env")
+	if err != nil {
+		return
+	}
+	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	envMap, err := godotenv.Unmarshal(string(raw))
+	if err != nil {
+		return
+	}
+	for k, v := range envMap {
+		if _, exists := os.LookupEnv(k); exists {
+			continue
+		}
+		_ = os.Setenv(k, v)
 	}
 }
 

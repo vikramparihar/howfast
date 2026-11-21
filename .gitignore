@@ -1,6 +1,8 @@
 node_modules/
 dist/
 web/dist/
+web/auto-imports.d.ts
+web/components.d.ts
 server/data/
 *.db
 *.exe

@@ -25,14 +25,37 @@ Copy `.env.example` to `.env` in this folder; `go run .` loads `.env` automatica
 
 The SQLite driver needs a current Go toolchain (`go 1.26` in `go.mod`). PostgreSQL uses `pgx` via `database/sql`.
 
-Identity is an anonymous **HttpOnly** cookie `client_id` (no account). A new browser or device starts a new history. IP addresses are not stored.
+Identity is an anonymous **HttpOnly** cookie `client_id` (no account). A new browser or device starts a new history.
+
+## Audit log
+
+Key business events are written to the `audit_events` table for security and operational audit:
+
+| Event | Trigger |
+|-------|---------|
+| `client_ensure` | `GET /api/client` — cookie issued or confirmed |
+| `test_saved` | `POST /api/history` — test result persisted |
+| `history_list` | `GET /api/history` — history read |
+| `history_summary` | `GET /api/history/summary` — summary read |
+
+Each row stores: `event_type`, `client_id` (cookie), `ip_address` (full client IP), `user_agent`, `metadata` (JSON with event-specific detail), and `created_at`.
+
+Rows are purged automatically after **90 days** (override with `AUDIT_RETENTION_DAYS=<days>` in `.env`).
+
+> **Reverse proxy note:** The server sets `Echo.IPExtractor = ExtractIPFromXFFHeader()`. Ensure your proxy forwards `X-Forwarded-For` so the real client IP is captured rather than the proxy's address.
+
+There is no HTTP API to read audit rows; query the database directly:
+
+```sql
+SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 100;
+```
 
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/api/client` | Issue or confirm the client cookie |
 | POST | `/api/history` | Save `{ download_mbps, ping_ms?, server_name? }` |
 | GET | `/api/history` | Tests from the last 30 days |
-| GET | `/api/history/summary` | Latest, previous, medians, daily averages |
+| GET | `/api/history/summary` | Latest, previous, medians, and the last 30 scans |
 
 The web app calls these with `credentials: 'include'`.
 

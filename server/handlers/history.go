@@ -46,6 +46,18 @@ func PostHistory(c echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "could not save"})
 	}
+	if auditDB != nil {
+		meta := auditMeta("test_id", row.ID, "phase", row.Phase, "download_mbps", row.DownloadMbps)
+		if err := auditDB.InsertAuditEvent(
+			c.Request().Context(),
+			"test_saved", id,
+			clientIP(c),
+			c.Request().UserAgent(),
+			meta,
+		); err != nil {
+			c.Logger().Errorf("audit test_saved: %v", err)
+		}
+	}
 	return c.JSON(http.StatusCreated, row)
 }
 
@@ -65,10 +77,22 @@ func GetHistory(c echo.Context) error {
 	if rows == nil {
 		rows = []store.SpeedTest{}
 	}
+	if auditDB != nil {
+		meta := auditMeta("row_count", len(rows))
+		if err := auditDB.InsertAuditEvent(
+			c.Request().Context(),
+			"history_list", id,
+			clientIP(c),
+			c.Request().UserAgent(),
+			meta,
+		); err != nil {
+			c.Logger().Errorf("audit history_list: %v", err)
+		}
+	}
 	return c.JSON(http.StatusOK, rows)
 }
 
-// GetHistorySummary returns comparison stats and daily buckets.
+// GetHistorySummary returns the latest scans inside the 30-day window.
 func GetHistorySummary(c echo.Context) error {
 	if historyDB == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "history unavailable"})
@@ -80,6 +104,18 @@ func GetHistorySummary(c echo.Context) error {
 	sum, err := historyDB.Summarize(c.Request().Context(), id)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "could not summarize"})
+	}
+	if auditDB != nil {
+		meta := auditMeta("scan_count", len(sum.Scans))
+		if err := auditDB.InsertAuditEvent(
+			c.Request().Context(),
+			"history_summary", id,
+			clientIP(c),
+			c.Request().UserAgent(),
+			meta,
+		); err != nil {
+			c.Logger().Errorf("audit history_summary: %v", err)
+		}
 	}
 	return c.JSON(http.StatusOK, sum)
 }

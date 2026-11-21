@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ui from "@nuxt/ui/vite";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 
@@ -50,7 +51,7 @@ export default defineConfig(({ mode }) => {
   const siteUrl = siteUrlFromEnv(mode);
 
   return {
-    plugins: [vue(), siteUrlPlugin(siteUrl)],
+    plugins: [vue(), ui({ colorMode: false }), siteUrlPlugin(siteUrl)],
     worker: {
       format: "es",
     },

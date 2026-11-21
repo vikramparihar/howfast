@@ -1,32 +1,16 @@
-﻿:root {
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+:root {
   --bg: #ffffff;
   --fg: #141414;
-  --muted: #6b6b6b;
+  --muted: #5c5c5c;
   --speed-idle: #c6c6c6;
   --speed-live: #141414;
   --accent: #e50914;
   --ring-track: #e0e0e0;
   --ring-success: #3d9e3d;
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-html,
-body {
-  margin: 0;
-  min-height: 100%;
-}
-
-body {
-  font-family: Inter, "Helvetica Neue", Helvetica, Arial, sans-serif;
-  background: var(--bg);
-  color: var(--fg);
-  -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  color-scheme: light;
 }
 
 #app {
@@ -34,13 +18,4 @@ body {
   min-height: 100svh;
   display: flex;
   flex-direction: column;
-}
-
-button {
-  font: inherit;
-  cursor: pointer;
-}
-
-a {
-  color: var(--muted);
 }

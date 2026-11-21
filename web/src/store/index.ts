@@ -217,7 +217,7 @@ export default createStore({
         commit("setHistory", summary);
         commit("setHistoryError", null);
       } catch {
-        commit("setHistoryError", "Could not load your 30-day history.");
+        commit("setHistoryError", "Could not load your recent tests.");
       }
     },
 

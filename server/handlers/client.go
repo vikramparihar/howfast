@@ -5,19 +5,41 @@ import (
 	"net/url"
 
 	"github.com/google/uuid"
+	"github.com/howfast/server/store"
 	"github.com/labstack/echo/v4"
 )
+
+var auditDB *store.DB
+
+// SetAuditDB wires the store used for audit logging.
+func SetAuditDB(db *store.DB) {
+	auditDB = db
+}
 
 const clientCookie = "client_id"
 
 // EnsureClient issues an anonymous client id cookie when missing.
 func EnsureClient(c echo.Context) error {
 	id := ClientID(c)
-	if id == "" {
+	isNew := id == ""
+	if isNew {
 		id = uuid.NewString()
 		setClientCookie(c, id)
 	}
-	return c.JSON(http.StatusOK, map[string]string{"client_id": id})
+	resp := c.JSON(http.StatusOK, map[string]string{"client_id": id})
+	if auditDB != nil {
+		meta := auditMeta("issued_new", isNew)
+		if err := auditDB.InsertAuditEvent(
+			c.Request().Context(),
+			"client_ensure", id,
+			clientIP(c),
+			c.Request().UserAgent(),
+			meta,
+		); err != nil {
+			c.Logger().Errorf("audit client_ensure: %v", err)
+		}
+	}
+	return resp
 }
 
 // ClientID reads a valid client cookie.

@@ -46,7 +46,7 @@ function onControlClick() {
 
 <template>
   <div class="readout" :class="phase">
-    <p v-if="phase === 'done'" class="lead">Your Internet speed is</p>
+    <p v-if="phase === 'running' || phase === 'done'" class="lead">Download</p>
 
     <div class="row">
       <div class="nums">
@@ -69,7 +69,7 @@ function onControlClick() {
         :aria-label="phase === 'running' ? 'Stop test' : 'Test again'"
         @click="onControlClick"
       >
-        <svg class="ring" viewBox="0 0 40 40" aria-hidden="true">
+        <svg class="gauge-ring" viewBox="0 0 40 40" aria-hidden="true">
           <circle class="ring-track" cx="20" cy="20" :r="RING_R" fill="none" stroke-width="2" />
           <circle
             v-if="phase === 'running'"
@@ -119,10 +119,12 @@ function onControlClick() {
 }
 
 .lead {
-  margin: 0 0 0.35rem;
-  font-size: clamp(1.35rem, 4vw, 1.75rem);
-  font-weight: 400;
-  color: var(--fg);
+  margin: 0 0 0.15rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 .row {
@@ -185,10 +187,10 @@ function onControlClick() {
   margin-left: 0.25rem;
   border: none;
   background: transparent;
-  color: #888;
-  cursor: pointer;
   border-radius: 50%;
   align-self: center;
+  color: #888;
+  cursor: pointer;
 }
 
 .ring-btn.running .ring-track {
@@ -211,12 +213,6 @@ function onControlClick() {
   }
 }
 
-.ring-btn:focus-visible,
-.pill:focus-visible {
-  outline: 2px solid #111;
-  outline-offset: 3px;
-}
-
 .ring-btn.complete {
   color: #555;
 }
@@ -225,10 +221,17 @@ function onControlClick() {
   opacity: 0.85;
 }
 
-.ring {
+.gauge-ring {
   width: 40px;
   height: 40px;
   display: block;
+  overflow: visible;
+  box-shadow: none;
+}
+
+.ring-btn:focus-visible {
+  outline: 2px solid #111;
+  outline-offset: 3px;
 }
 
 .ring-track {
@@ -245,8 +248,7 @@ function onControlClick() {
 
 @media (max-width: 380px) {
   .lead {
-    font-size: 1.1rem;
-    padding: 0 0.25rem;
+    font-size: 0.72rem;
   }
 
   .row {
@@ -268,7 +270,7 @@ function onControlClick() {
     height: 40px;
   }
 
-  .ring {
+  .gauge-ring {
     width: 36px;
     height: 36px;
   }

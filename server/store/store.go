@@ -4,13 +4,40 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-const retention = 30 * 24 * time.Hour
+const (
+	retention           = 30 * 24 * time.Hour
+	scanWindow          = 30
+	defaultAuditRetDays = 90
+)
+
+// auditRetention returns the configured audit retention period.
+func auditRetention() time.Duration {
+	if v := os.Getenv("AUDIT_RETENTION_DAYS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return time.Duration(n) * 24 * time.Hour
+		}
+	}
+	return defaultAuditRetDays * 24 * time.Hour
+}
+
+// AuditEvent is one audit log row.
+type AuditEvent struct {
+	ID        string    `json:"id"`
+	EventType string    `json:"event_type"`
+	ClientID  string    `json:"client_id"`
+	IPAddress string    `json:"ip_address"`
+	UserAgent string    `json:"user_agent"`
+	Metadata  string    `json:"metadata"`
+	CreatedAt time.Time `json:"created_at"`
+}
 
 // SpeedTest is one completed measurement.
 type SpeedTest struct {
@@ -23,23 +50,21 @@ type SpeedTest struct {
 	Phase         string    `json:"phase"`
 }
 
-// DailyPoint aggregates tests on one UTC calendar day.
-type DailyPoint struct {
-	Date        string   `json:"date"`
-	AvgDownload float64  `json:"avg_download"`
-	MinDownload float64  `json:"min_download"`
-	MaxDownload float64  `json:"max_download"`
-	AvgPing     *float64 `json:"avg_ping"`
-	Count       int      `json:"count"`
+// ScanPoint is one saved test, used for the recent-scan chart.
+type ScanPoint struct {
+	TestedAt     time.Time `json:"tested_at"`
+	DownloadMbps float64   `json:"download_mbps"`
+	PingMs       *int      `json:"ping_ms"`
 }
 
 // Summary is the chart and comparison payload.
+// Scans are the newest tests inside the 30-day window, oldest first, at most 30.
 type Summary struct {
-	Latest             *SpeedTest   `json:"latest"`
-	Prior              *SpeedTest   `json:"prior"`
-	MedianDownloadMbps float64      `json:"median_download_mbps"`
-	MedianPingMs       *float64     `json:"median_ping_ms"`
-	Daily              []DailyPoint `json:"daily"`
+	Latest             *SpeedTest  `json:"latest"`
+	Prior              *SpeedTest  `json:"prior"`
+	MedianDownloadMbps float64     `json:"median_download_mbps"`
+	MedianPingMs       *float64    `json:"median_ping_ms"`
+	Scans              []ScanPoint `json:"scans"`
 }
 
 // DB stores speed test history.
@@ -68,6 +93,20 @@ func (d *DB) migrate() error {
 			);
 			CREATE INDEX IF NOT EXISTS idx_speed_tests_client_time
 				ON speed_tests(client_id, tested_at DESC);
+
+			CREATE TABLE IF NOT EXISTS audit_events (
+				id TEXT PRIMARY KEY,
+				event_type TEXT NOT NULL,
+				client_id TEXT,
+				ip_address TEXT NOT NULL,
+				user_agent TEXT,
+				metadata TEXT,
+				created_at TIMESTAMPTZ NOT NULL
+			);
+			CREATE INDEX IF NOT EXISTS idx_audit_events_created
+				ON audit_events(created_at DESC);
+			CREATE INDEX IF NOT EXISTS idx_audit_events_client_created
+				ON audit_events(client_id, created_at DESC);
 		`
 	} else {
 		ddl = `
@@ -82,6 +121,20 @@ func (d *DB) migrate() error {
 			);
 			CREATE INDEX IF NOT EXISTS idx_speed_tests_client_time
 				ON speed_tests(client_id, tested_at DESC);
+
+			CREATE TABLE IF NOT EXISTS audit_events (
+				id TEXT PRIMARY KEY,
+				event_type TEXT NOT NULL,
+				client_id TEXT,
+				ip_address TEXT NOT NULL,
+				user_agent TEXT,
+				metadata TEXT,
+				created_at TEXT NOT NULL
+			);
+			CREATE INDEX IF NOT EXISTS idx_audit_events_created
+				ON audit_events(created_at DESC);
+			CREATE INDEX IF NOT EXISTS idx_audit_events_client_created
+				ON audit_events(client_id, created_at DESC);
 		`
 	}
 	_, err := d.sql.Exec(ddl)
@@ -157,29 +210,41 @@ func (d *DB) List(ctx context.Context, clientID string) ([]SpeedTest, error) {
 	return d.scanTests(rows)
 }
 
-// Summarize builds comparison stats and daily buckets.
+// Summarize builds comparison stats from the newest scans inside the 30-day window.
 func (d *DB) Summarize(ctx context.Context, clientID string) (*Summary, error) {
 	tests, err := d.List(ctx, clientID)
 	if err != nil {
 		return nil, err
 	}
-	out := &Summary{Daily: []DailyPoint{}}
+	out := &Summary{Scans: []ScanPoint{}}
 	if len(tests) == 0 {
 		return out, nil
 	}
-	latest := tests[0]
+	window := tests
+	if len(window) > scanWindow {
+		window = window[:scanWindow]
+	}
+
+	latest := window[0]
 	out.Latest = &latest
-	if len(tests) > 1 {
-		prior := tests[1]
+	if len(window) > 1 {
+		prior := window[1]
 		out.Prior = &prior
 	}
 
-	downloads := make([]float64, len(tests))
+	downloads := make([]float64, len(window))
 	var pings []float64
-	for i, t := range tests {
+	out.Scans = make([]ScanPoint, len(window))
+	for i, t := range window {
 		downloads[i] = t.DownloadMbps
 		if t.PingMs != nil {
 			pings = append(pings, float64(*t.PingMs))
+		}
+		// List is newest first; the chart reads left to right, oldest first.
+		out.Scans[len(window)-1-i] = ScanPoint{
+			TestedAt:     t.TestedAt,
+			DownloadMbps: t.DownloadMbps,
+			PingMs:       t.PingMs,
 		}
 	}
 	out.MedianDownloadMbps = median(downloads)
@@ -187,50 +252,7 @@ func (d *DB) Summarize(ctx context.Context, clientID string) (*Summary, error) {
 		m := median(pings)
 		out.MedianPingMs = &m
 	}
-	out.Daily = dailyBuckets(tests)
 	return out, nil
-}
-
-func dailyBuckets(tests []SpeedTest) []DailyPoint {
-	type acc struct {
-		downloads []float64
-		pings     []float64
-	}
-	byDay := map[string]*acc{}
-	for _, t := range tests {
-		day := t.TestedAt.UTC().Format("2006-01-02")
-		a := byDay[day]
-		if a == nil {
-			a = &acc{}
-			byDay[day] = a
-		}
-		a.downloads = append(a.downloads, t.DownloadMbps)
-		if t.PingMs != nil {
-			a.pings = append(a.pings, float64(*t.PingMs))
-		}
-	}
-	days := make([]string, 0, len(byDay))
-	for day := range byDay {
-		days = append(days, day)
-	}
-	sort.Strings(days)
-	out := make([]DailyPoint, 0, len(days))
-	for _, day := range days {
-		a := byDay[day]
-		pt := DailyPoint{
-			Date:        day,
-			AvgDownload: avg(a.downloads),
-			MinDownload: minFloat(a.downloads),
-			MaxDownload: maxFloat(a.downloads),
-			Count:       len(a.downloads),
-		}
-		if len(a.pings) > 0 {
-			p := avg(a.pings)
-			pt.AvgPing = &p
-		}
-		out = append(out, pt)
-	}
-	return out
 }
 
 func (d *DB) scanTests(rows *sql.Rows) ([]SpeedTest, error) {
@@ -297,33 +319,34 @@ func median(values []float64) float64 {
 	return cp[mid]
 }
 
-func avg(values []float64) float64 {
-	if len(values) == 0 {
-		return 0
+// InsertAuditEvent writes one audit row and purges rows older than the
+// configured retention (AUDIT_RETENTION_DAYS, default 90). Errors are
+// returned but callers should treat audit as best-effort.
+func (d *DB) InsertAuditEvent(ctx context.Context, eventType, clientID, ipAddress, userAgent, metadata string) error {
+	now := time.Now().UTC()
+	id := uuid.NewString()
+	var err error
+	if d.dialect == dialectPostgres {
+		_, err = d.sql.ExecContext(ctx, `
+			INSERT INTO audit_events (id, event_type, client_id, ip_address, user_agent, metadata, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`, id, eventType, nullableString(&clientID), ipAddress, nullableString(&userAgent), nullableString(&metadata), now)
+	} else {
+		_, err = d.sql.ExecContext(ctx, `
+			INSERT INTO audit_events (id, event_type, client_id, ip_address, user_agent, metadata, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, id, eventType, nullableString(&clientID), ipAddress, nullableString(&userAgent), nullableString(&metadata), now.Format(time.RFC3339Nano))
 	}
-	var s float64
-	for _, v := range values {
-		s += v
+	if err != nil {
+		return err
 	}
-	return s / float64(len(values))
+
+	cutoff := now.Add(-auditRetention())
+	if d.dialect == dialectPostgres {
+		_, err = d.sql.ExecContext(ctx, `DELETE FROM audit_events WHERE created_at < $1`, cutoff)
+	} else {
+		_, err = d.sql.ExecContext(ctx, `DELETE FROM audit_events WHERE created_at < ?`, cutoff.Format(time.RFC3339Nano))
+	}
+	return err
 }
 
-func minFloat(values []float64) float64 {
-	m := values[0]
-	for _, v := range values[1:] {
-		if v < m {
-			m = v
-		}
-	}
-	return m
-}
-
-func maxFloat(values []float64) float64 {
-	m := values[0]
-	for _, v := range values[1:] {
-		if v > m {
-			m = v
-		}
-	}
-	return m
-}
