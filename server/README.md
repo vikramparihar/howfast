@@ -1,0 +1,45 @@
+﻿# howfast — server
+
+Go module lives in **this folder** (`server/go.mod`), not the repo root.
+
+```powershell
+cd E:\howfast\server
+go mod tidy
+go run .
+```
+
+Listens on `:8080` by default (`ADDR` to override).
+
+## History
+
+Completed tests are kept for **30 days**, then deleted on the next save for that browser.
+
+**Database (choose one):**
+
+| Env | Use |
+|-----|-----|
+| `DATABASE_URL` | PostgreSQL in production, e.g. `postgres://user:pass@host:5432/howfast?sslmode=require` |
+| `DATABASE_PATH` | SQLite file when `DATABASE_URL` is empty (default `data/howfast.db`) |
+
+Copy `.env.example` to `.env` in this folder; `go run .` loads `.env` automatically.
+
+The SQLite driver needs a current Go toolchain (`go 1.26` in `go.mod`). PostgreSQL uses `pgx` via `database/sql`.
+
+Identity is an anonymous **HttpOnly** cookie `client_id` (no account). A new browser or device starts a new history. IP addresses are not stored.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/client` | Issue or confirm the client cookie |
+| POST | `/api/history` | Save `{ download_mbps, ping_ms?, server_name? }` |
+| GET | `/api/history` | Tests from the last 30 days |
+| GET | `/api/history/summary` | Latest, previous, medians, daily averages |
+
+The web app calls these with `credentials: 'include'`.
+
+## CORS
+
+Default allowed origins are `http://localhost:5173` and `http://127.0.0.1:5173`, with credentials enabled so the cookie works from the Vite dev server.
+
+Set `ALLOWED_ORIGINS` to a comma-separated list in production (the UI origin, not `*`). `ALLOWED_ORIGINS=*` disables credentials and history cookies will not be sent cross-origin.
+
+Cross-origin requests get `SameSite=None; Secure`. Chromium treats `http://localhost` and `http://127.0.0.1` as secure enough for that cookie during local development.

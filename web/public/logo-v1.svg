@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 48" role="img" aria-label="howfast logo version 1">
+  <path
+    d="M8 38c12-28 24-28 32-22 4 3 6 8 6 14 0 0-8 2-14 8-6-6-14-8-14-8 0-4 2-8 5-10-6 2-10 6-12 10-2 4-3 6-3 8z"
+    fill="none"
+    stroke="#e50914"
+    stroke-width="2.5"
+    stroke-linecap="round"
+  />
+  <path
+    d="M42 12c8-2 16 0 22 6 6 6 8 16 6 24"
+    fill="none"
+    stroke="#e50914"
+    stroke-width="2.5"
+    stroke-linecap="round"
+  />
+  <path
+    d="M48 8c6 0 12 2 16 6"
+    fill="none"
+    stroke="#e50914"
+    stroke-width="2.5"
+    stroke-linecap="round"
+  />
+  <circle cx="40" cy="32" r="14" fill="#fff" stroke="#333" stroke-width="2" />
+  <line x1="40" y1="32" x2="40" y2="22" stroke="#333" stroke-width="2" stroke-linecap="round" />
+  <line x1="40" y1="32" x2="48" y2="28" stroke="#e50914" stroke-width="2" stroke-linecap="round" />
+</svg>

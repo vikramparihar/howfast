@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 64" role="img" aria-label="howfast logo version 2">
+  <path d="M56 16a20 20 0 0 1 16 18" fill="none" stroke="#e50914" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M54 22a14 14 0 0 1 11 13" fill="none" stroke="#e50914" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M52 28a8 8 0 0 1 6 8" fill="none" stroke="#e50914" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="34" cy="36" r="16" fill="#fff" stroke="#1a1a1a" stroke-width="2"/>
+  <g stroke="#1a1a1a" stroke-width="1.6" stroke-linecap="round">
+    <line x1="34" y1="23" x2="34" y2="26.5"/>
+    <line x1="47" y1="36" x2="43.5" y2="36"/>
+    <line x1="34" y1="49" x2="34" y2="45.5"/>
+    <line x1="21" y1="36" x2="24.5" y2="36"/>
+  </g>
+  <line x1="34" y1="36" x2="34" y2="25" stroke="#1a1a1a" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="34" y1="36" x2="44" y2="30" stroke="#e50914" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="34" cy="36" r="2.2" fill="#1a1a1a"/>
+</svg>
