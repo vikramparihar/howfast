@@ -23,6 +23,7 @@ func main() {
 	defer db.Close()
 	handlers.SetHistoryDB(db)
 	handlers.SetAuditDB(db)
+	handlers.SetAdminDB(db)
 
 	e := echo.New()
 	e.HideBanner = true
@@ -49,6 +50,16 @@ func main() {
 	api.GET("/history", handlers.GetHistory)
 	api.GET("/history/summary", handlers.GetHistorySummary)
 
+	// Admin routes — login is public; all others require a valid JWT.
+	admin := api.Group("/admin")
+	admin.POST("/login", handlers.AdminLogin)
+	admin.Use(handlers.AdminJWTMiddleware)
+	admin.GET("/stats", handlers.AdminStats)
+	admin.GET("/clients", handlers.AdminClients)
+	admin.GET("/tests", handlers.AdminTests)
+	admin.GET("/audit", handlers.AdminAudit)
+	admin.GET("/trends", handlers.AdminTrends)
+
 	addr := env("ADDR", ":8080")
 	e.Logger.Fatal(e.Start(addr))
 }
@@ -57,6 +68,8 @@ func corsConfig() middleware.CORSConfig {
 	origins := []string{
 		"http://localhost:5173",
 		"http://127.0.0.1:5173",
+		"http://localhost:5174",
+		"http://127.0.0.1:5174",
 	}
 	allowCreds := true
 	if v := os.Getenv("ALLOWED_ORIGINS"); v != "" {
@@ -86,6 +99,7 @@ func corsConfig() middleware.CORSConfig {
 			echo.HeaderOrigin,
 			echo.HeaderContentType,
 			echo.HeaderAccept,
+			echo.HeaderAuthorization,
 			"Range",
 		},
 	}
