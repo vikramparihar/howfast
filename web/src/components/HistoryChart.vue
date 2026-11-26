@@ -30,8 +30,15 @@ function formatMbps(value: number): string {
 </script>
 
 <template>
+  <div v-if="data.length === 1" class="w-full rounded-lg border border-default p-4 text-center">
+    <p class="text-sm font-semibold tabular-nums">
+      <span class="mr-1.5 inline-block size-2 rounded-full bg-[#e50914]" aria-hidden="true" />
+      {{ formatMbps(data[0].mbps) }} download
+    </p>
+    <p class="mt-1 text-xs text-muted">Run another test to compare.</p>
+  </div>
   <UChart
-    v-if="data.length"
+    v-else-if="data.length > 1"
     type="line"
     curve="monotone"
     :points="true"

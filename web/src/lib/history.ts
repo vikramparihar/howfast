@@ -35,7 +35,7 @@ export async function saveResult(input: {
   downloadMbps: number;
   pingMs: number | null;
   serverName: string | null;
-}): Promise<void> {
+}): Promise<HistoryRun> {
   const res = await fetch(apiUrl("/history"), {
     ...creds,
     method: "POST",
@@ -48,6 +48,7 @@ export async function saveResult(input: {
     }),
   });
   if (!res.ok) throw new Error("could not save history");
+  return (await res.json()) as HistoryRun;
 }
 
 export async function fetchSummary(): Promise<HistorySummary> {

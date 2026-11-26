@@ -19,6 +19,7 @@ const error = computed(() => store.state.error);
 const serverName = computed(() => store.state.serverName);
 const history = computed(() => store.state.history);
 const historyError = computed(() => store.state.historyError);
+const savedRun = computed(() => store.state.savedRun);
 const uploadPhase = computed(() => store.state.uploadPhase);
 const liveUploadMbps = computed(() => store.state.liveUploadMbps);
 const finalUploadMbps = computed(() => store.state.finalUploadMbps);
@@ -58,16 +59,15 @@ function formatWhen(iso: string): string {
 const lastTimeLabel = computed(() => {
   const h = history.value;
   if (!h?.latest) return "";
-  if (phase.value === "done" && h.prior) {
-    const now = h.latest.download_mbps;
-    const prev = h.prior.download_mbps;
+  if (phase.value === "done") {
+    const previous = h.latest.id === savedRun.value?.id ? h.prior : h.latest;
+    if (!previous || finalMbps.value == null) return "";
+    const now = finalMbps.value;
+    const prev = previous.download_mbps;
     const delta = now - prev;
     if (Math.abs(delta) <= 0.5) return "Same as last test";
     const arrow = delta > 0 ? "↑" : "↓";
     return `${arrow} ${fmtMbps(Math.abs(delta))} Mbps vs last test`;
-  }
-  if (phase.value === "done") {
-    return `Saved · ${formatWhen(h.latest.tested_at)}`;
   }
   return `Last test · ${fmtMbps(h.latest.download_mbps)} Mbps`;
 });
@@ -108,7 +108,7 @@ onMounted(async () => {
       </header>
 
       <main
-        class="flex flex-1 flex-col items-center justify-center gap-2 px-4 pb-2 pt-1 text-center sm:gap-3 sm:px-5"
+        class="flex flex-1 flex-col items-center gap-2 px-4 pb-4 pt-6 text-center sm:gap-3 sm:px-5 sm:pt-8"
         aria-live="polite"
       >
         <div v-if="phase === 'error'" class="flex w-full max-w-xs flex-col items-center gap-4">
@@ -133,14 +133,27 @@ onMounted(async () => {
             {{ lastTimeLabel }}
           </p>
 
+          <p v-if="phase === 'done' && savedRun" class="m-0 text-xs text-muted">
+            Saved to history
+          </p>
+
           <UButton
             v-if="phase === 'done'"
             color="neutral"
             variant="outline"
+            :aria-expanded="showDetails"
+            :aria-describedby="!showDetails && uploadPhase !== 'done' ? 'upload-hint' : undefined"
             @click="toggleDetails"
           >
             {{ showDetails ? "Hide details" : "Show more info" }}
           </UButton>
+          <p
+            v-if="phase === 'done' && !showDetails && uploadPhase !== 'done'"
+            id="upload-hint"
+            class="m-0 text-xs text-muted"
+          >
+            Runs an upload test
+          </p>
 
           <ShareLinks
             v-if="phase === 'done' && finalMbps != null && !showDetails"
@@ -181,6 +194,12 @@ onMounted(async () => {
                 <span class="shrink-0 text-xs uppercase tracking-wide text-muted">Server</span>
                 <span class="max-w-[60%] text-right text-sm font-medium">{{ serverName }}</span>
               </div>
+              <div v-if="savedRun" class="flex items-baseline justify-between gap-3">
+                <span class="text-xs uppercase tracking-wide text-muted">Saved</span>
+                <time :datetime="savedRun.tested_at" class="text-right text-sm font-medium">
+                  {{ formatWhen(savedRun.tested_at) }}
+                </time>
+              </div>
             </div>
 
             <div class="mt-4 grid grid-cols-2 gap-2">
@@ -216,8 +235,8 @@ onMounted(async () => {
             />
 
             <p class="mt-4 text-pretty text-xs leading-snug text-muted">
-              Speeds are to this test server, not a certified ISP measurement. Upload runs when you
-              open this panel. The chart shows your last 30 tests. Results older than 30 days are deleted.
+              Speeds are to this test server, not a certified ISP measurement.
+              The chart shows your last 30 tests. Results older than 30 days are deleted.
             </p>
 
             <UAlert

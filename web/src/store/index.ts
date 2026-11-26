@@ -1,6 +1,6 @@
 import { createStore } from "vuex";
 import { apiUrl } from "../config/api";
-import { ensureClient, fetchSummary, saveResult, type HistorySummary } from "../lib/history";
+import { ensureClient, fetchSummary, saveResult, type HistoryRun, type HistorySummary } from "../lib/history";
 import type { TestConfig, WorkerUpdate } from "../lib/speedtest-types";
 import SpeedTestWorker from "../workers/speedtest.worker?worker";
 import UploadTestWorker from "../workers/uploadtest.worker?worker";
@@ -18,6 +18,7 @@ export interface SpeedState {
   serverName: string | null;
   history: HistorySummary | null;
   historyError: string | null;
+  savedRun: HistoryRun | null;
   uploadPhase: UploadPhase;
   liveUploadMbps: number;
   finalUploadMbps: number | null;
@@ -39,6 +40,7 @@ function buildTestConfig(): TestConfig {
 
 let worker: Worker | null = null;
 let uploadWorker: Worker | null = null;
+let testGeneration = 0;
 
 export default createStore({
   state: (): SpeedState => ({
@@ -51,6 +53,7 @@ export default createStore({
     serverName: null,
     history: null,
     historyError: null,
+    savedRun: null,
     uploadPhase: "idle",
     liveUploadMbps: 0,
     finalUploadMbps: null,
@@ -102,7 +105,12 @@ export default createStore({
     setHistoryError(state: SpeedState, msg: string | null) {
       state.historyError = msg;
     },
+    setSavedRun(state: SpeedState, run: HistoryRun) {
+      state.savedRun = run;
+    },
     reset(state: SpeedState) {
+      testGeneration++;
+      state.savedRun = null;
       state.phase = "idle";
       state.liveMbps = 0;
       state.finalMbps = null;
@@ -297,18 +305,21 @@ export default createStore({
     },
 
     async finishAndSave({ commit, dispatch, state }: { commit: (m: string, p?: unknown) => void; dispatch: (a: string) => Promise<void>; state: SpeedState }) {
-      await dispatch("measurePing");
+      const generation = testGeneration;
       const mbps = state.finalMbps ?? state.liveMbps;
       if (mbps == null || mbps <= 0) return;
+      await dispatch("measurePing");
+      if (generation !== testGeneration) return;
       try {
-        await saveResult({
+        const run = await saveResult({
           downloadMbps: mbps,
           pingMs: state.pingMs,
           serverName: state.serverName,
         });
+        if (generation === testGeneration) commit("setSavedRun", run);
         await dispatch("loadHistory");
       } catch {
-        commit("setHistoryError", "This run was not saved to history.");
+        if (generation === testGeneration) commit("setHistoryError", "This run was not saved to history.");
       }
     },
   },
