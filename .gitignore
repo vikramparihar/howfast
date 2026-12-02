@@ -6,6 +6,7 @@ web/components.d.ts
 server/data/
 *.db
 *.exe
+server/howfast-server
 .env
 server/.env
 .DS_Store

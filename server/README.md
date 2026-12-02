@@ -66,3 +66,31 @@ Default allowed origins are `http://localhost:5173` and `http://127.0.0.1:5173`,
 Set `ALLOWED_ORIGINS` to a comma-separated list in production (the UI origin, not `*`). `ALLOWED_ORIGINS=*` disables credentials and history cookies will not be sent cross-origin.
 
 Cross-origin requests get `SameSite=None; Secure`. Chromium treats `http://localhost` and `http://127.0.0.1` as secure enough for that cookie during local development.
+
+## Production with PM2
+
+Build a Linux binary from `server/` (no C compiler needed):
+
+```powershell
+$env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
+go build -trimpath -ldflags="-s -w" -o howfast-server .
+Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED
+```
+
+Copy these into one folder on the server (for example `/opt/howfast`):
+
+- `howfast-server` (the binary)
+- `ecosystem.config.cjs`
+- `.env` with production values: `DATABASE_URL`, `ALLOWED_ORIGINS`, `ADMIN_USER`, `ADMIN_PASS`, `JWT_SECRET`, and optionally `AUDIT_RETENTION_DAYS`. Lock it down with `chmod 600 .env`.
+
+Then, on the server:
+
+```bash
+cd /opt/howfast
+pm2 start ecosystem.config.cjs
+pm2 save
+pm2 startup systemd            # run the command it prints, once
+curl http://127.0.0.1:8080/api/health
+```
+
+After a new build, replace `howfast-server` and run `pm2 restart howfast-server`. `ADDR` is set to `127.0.0.1:8080` in the PM2 file so the API is reachable only through Caddy.
