@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [v2]
+    tags: ['v*']
+  pull_request:
+    branches: [v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Go server
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Run vet
+        run: go vet ./...
+
+      - name: Build server
+        run: |
+          mkdir -p dist
+          go build -o dist/howfast-server .
+
+      - name: Upload server artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: howfast-server
+          path: server/dist/howfast-server
+          if-no-files-found: error
+          retention-days: 14
+
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      - name: Upload web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: howfast-web
+          path: web/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  adminpanel:
+    name: Admin panel
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adminpanel
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-package-lock
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload admin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: howfast-adminpanel
+          path: adminpanel/dist/
+          if-no-files-found: error
+          retention-days: 14
