@@ -1,0 +1,106 @@
+# howfast — Caddy v2 config for three sites:
+#   WEB_DOMAIN    static Vue SPA            (web/dist)
+#   API_DOMAIN    Go Echo API               (reverse proxy to localhost:8080)
+#   ADMIN_DOMAIN  superadmin Vue SPA        (adminpanel/dist)
+#
+# Test deployment (defaults below):
+#   Frontend    https://letsfast.a3ox.com
+#   Backend     https://api.letsfast.a3ox.com
+#   Superadmin  https://admin.letsfast.a3ox.com
+#
+# DNS: create A (or CNAME) records for all three hostnames pointing at the
+# server. Ports 80 and 443 must be reachable so Caddy can get certificates.
+#
+# Local run without DNS (from the repo root, after building both SPAs):
+#   WEB_DOMAIN=howfast.localhost API_DOMAIN=api.howfast.localhost ADMIN_DOMAIN=admin.howfast.localhost caddy run --config deploy/Caddyfile --adapter caddyfile
+#
+# Override any of these with environment variables:
+#   WEB_DOMAIN, API_DOMAIN, ADMIN_DOMAIN   hostnames
+#   WEB_ROOT, ADMIN_ROOT                   built dist folders
+#   API_UPSTREAM                           Go server (default 127.0.0.1:8080)
+#   ACME_EMAIL                             Let's Encrypt contact
+#
+# Required app settings that must match these hostnames:
+#   server/.env       ALLOWED_ORIGINS=https://letsfast.a3ox.com,https://admin.letsfast.a3ox.com
+#   web build         VITE_API_BASE_URL=https://api.letsfast.a3ox.com
+#                     VITE_SITE_URL=https://letsfast.a3ox.com
+#   adminpanel build  VITE_API_BASE_URL=https://api.letsfast.a3ox.com
+
+{
+	email {$ACME_EMAIL:admin@a3ox.com}
+}
+
+# Shared snippets ------------------------------------------------------------
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+# Vite output: hashed files under /assets are immutable, everything else
+# (index.html, robots.txt, sitemap.xml) must revalidate.
+(spa) {
+	encode zstd gzip
+	root * {args[0]}
+
+	# Hashed assets: a missing file is a real 404 (never the index.html fallback).
+	handle /assets/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Everything else is the SPA: unknown paths fall back to index.html.
+	handle {
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Frontend -------------------------------------------------------------------
+
+{$WEB_DOMAIN:letsfast.a3ox.com} {
+	import security_headers
+	header X-Frame-Options "SAMEORIGIN"
+	import spa {$WEB_ROOT:./web/dist}
+}
+
+# Backend API ----------------------------------------------------------------
+# CORS and cookies are handled by the Go server (ALLOWED_ORIGINS), so Caddy adds
+# no CORS headers. Caddy sets X-Forwarded-For / X-Forwarded-Proto, which the
+# server uses for the audit-log client IP and the Secure cookie flag.
+# No `encode` here: /api/download is random (incompressible) bytes.
+
+{$API_DOMAIN:api.letsfast.a3ox.com} {
+	import security_headers
+	header X-Frame-Options "DENY"
+
+	reverse_proxy {$API_UPSTREAM:127.0.0.1:8080} {
+		# Stream speed-test bodies instead of buffering them.
+		flush_interval -1
+
+		health_uri /api/health
+		health_interval 15s
+		health_timeout 3s
+	}
+}
+
+# Superadmin -----------------------------------------------------------------
+
+{$ADMIN_DOMAIN:admin.letsfast.a3ox.com} {
+	import security_headers
+	header {
+		X-Frame-Options "DENY"
+		X-Robots-Tag "noindex, nofollow, noarchive"
+	}
+
+	# Optional hardening: only allow your office/VPN IPs to load the admin UI.
+	# @blocked not remote_ip 203.0.113.10 198.51.100.0/24
+	# respond @blocked "Forbidden" 403
+
+	import spa {$ADMIN_ROOT:./adminpanel/dist}
+}
