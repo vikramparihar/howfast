@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
 	"os"
 	"sort"
 	"strconv"
@@ -141,7 +142,8 @@ func (d *DB) migrate() error {
 	return err
 }
 
-// Insert records a test and drops rows older than 30 days for that client.
+// Insert records one test. Expired rows are removed by RunRetention, and reads
+// already ignore anything older than 30 days.
 func (d *DB) Insert(ctx context.Context, clientID string, download float64, ping *int, serverName *string, phase string) (*SpeedTest, error) {
 	if phase == "" {
 		phase = "done"
@@ -167,15 +169,6 @@ func (d *DB) Insert(ctx context.Context, clientID string, download float64, ping
 			INSERT INTO speed_tests (id, client_id, tested_at, download_mbps, ping_ms, server_name, phase)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 		`, row.ID, row.ClientID, row.TestedAt.Format(time.RFC3339Nano), row.DownloadMbps, nullableInt(ping), nullableString(serverName), row.Phase)
-	}
-	if err != nil {
-		return nil, err
-	}
-	cutoff := now.Add(-retention)
-	if d.dialect == dialectPostgres {
-		_, err = d.sql.ExecContext(ctx, `DELETE FROM speed_tests WHERE client_id = $1 AND tested_at < $2`, clientID, cutoff)
-	} else {
-		_, err = d.sql.ExecContext(ctx, `DELETE FROM speed_tests WHERE client_id = ? AND tested_at < ?`, clientID, cutoff.Format(time.RFC3339Nano))
 	}
 	if err != nil {
 		return nil, err
@@ -319,9 +312,8 @@ func median(values []float64) float64 {
 	return cp[mid]
 }
 
-// InsertAuditEvent writes one audit row and purges rows older than the
-// configured retention (AUDIT_RETENTION_DAYS, default 90). Errors are
-// returned but callers should treat audit as best-effort.
+// InsertAuditEvent writes one audit row. Old rows are removed by RunRetention.
+// Errors are returned but callers should treat audit as best-effort.
 func (d *DB) InsertAuditEvent(ctx context.Context, eventType, clientID, ipAddress, userAgent, metadata string) error {
 	now := time.Now().UTC()
 	id := uuid.NewString()
@@ -337,16 +329,44 @@ func (d *DB) InsertAuditEvent(ctx context.Context, eventType, clientID, ipAddres
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 		`, id, eventType, nullableString(&clientID), ipAddress, nullableString(&userAgent), nullableString(&metadata), now.Format(time.RFC3339Nano))
 	}
-	if err != nil {
+	return err
+}
+
+// PurgeExpired deletes speed tests older than 30 days and audit rows older than
+// AUDIT_RETENTION_DAYS (default 90).
+func (d *DB) PurgeExpired(ctx context.Context) error {
+	now := time.Now().UTC()
+	speedCutoff := now.Add(-retention)
+	auditCutoff := now.Add(-auditRetention())
+
+	if d.dialect == dialectPostgres {
+		if _, err := d.sql.ExecContext(ctx, `DELETE FROM speed_tests WHERE tested_at < $1`, speedCutoff); err != nil {
+			return err
+		}
+		_, err := d.sql.ExecContext(ctx, `DELETE FROM audit_events WHERE created_at < $1`, auditCutoff)
 		return err
 	}
 
-	cutoff := now.Add(-auditRetention())
-	if d.dialect == dialectPostgres {
-		_, err = d.sql.ExecContext(ctx, `DELETE FROM audit_events WHERE created_at < $1`, cutoff)
-	} else {
-		_, err = d.sql.ExecContext(ctx, `DELETE FROM audit_events WHERE created_at < ?`, cutoff.Format(time.RFC3339Nano))
+	if _, err := d.sql.ExecContext(ctx, `DELETE FROM speed_tests WHERE tested_at < ?`, speedCutoff.Format(time.RFC3339Nano)); err != nil {
+		return err
 	}
+	_, err := d.sql.ExecContext(ctx, `DELETE FROM audit_events WHERE created_at < ?`, auditCutoff.Format(time.RFC3339Nano))
 	return err
+}
+
+// RunRetention purges expired rows now and then once per interval until ctx is done.
+func (d *DB) RunRetention(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if err := d.PurgeExpired(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("retention purge: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 

@@ -1,12 +1,22 @@
 package handlers
 
 import (
+	"math"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/howfast/server/store"
 	"github.com/labstack/echo/v4"
 )
+
+const (
+	maxDownloadMbps  = 100_000 // 100 Gbps
+	maxPingMs        = 60_000
+	maxServerNameLen = 100
+)
+
+var allowedPhases = map[string]bool{"done": true}
 
 var historyDB *store.DB
 
@@ -35,12 +45,25 @@ func PostHistory(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid body"})
 	}
-	if body.DownloadMbps < 0 {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "download_mbps must be >= 0"})
+	if math.IsNaN(body.DownloadMbps) || body.DownloadMbps < 0 || body.DownloadMbps > maxDownloadMbps {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "download_mbps must be between 0 and 100000"})
+	}
+	if body.PingMs != nil && (*body.PingMs < 0 || *body.PingMs > maxPingMs) {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "ping_ms must be between 0 and 60000"})
+	}
+	if body.ServerName != nil {
+		name := strings.TrimSpace(*body.ServerName)
+		if utf8.RuneCountInString(name) > maxServerNameLen {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "server_name is too long"})
+		}
+		body.ServerName = &name
 	}
 	phase := strings.TrimSpace(body.Phase)
 	if phase == "" {
 		phase = "done"
+	}
+	if !allowedPhases[phase] {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid phase"})
 	}
 	row, err := historyDB.Insert(c.Request().Context(), id, body.DownloadMbps, body.PingMs, body.ServerName, phase)
 	if err != nil {

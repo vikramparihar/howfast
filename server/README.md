@@ -12,7 +12,7 @@ Listens on `:8080` by default (`ADDR` to override).
 
 ## History
 
-Completed tests are kept for **30 days**, then deleted on the next save for that browser.
+Completed tests are kept for **30 days**. A background job deletes older rows once an hour, and reads ignore anything past 30 days.
 
 **Database (choose one):**
 
