@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"math"
+	"mime"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -32,10 +33,19 @@ type historyBody struct {
 	Phase        string  `json:"phase"`
 }
 
+func isJSONRequest(c echo.Context) bool {
+	mt, _, err := mime.ParseMediaType(c.Request().Header.Get(echo.HeaderContentType))
+	return err == nil && mt == "application/json"
+}
+
 // PostHistory stores one completed test for the cookie client.
 func PostHistory(c echo.Context) error {
 	if historyDB == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "history unavailable"})
+	}
+	// JSON only: browsers can send form posts cross-site without a CORS check.
+	if !isJSONRequest(c) {
+		return c.JSON(http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
 	}
 	id := ClientID(c)
 	if id == "" {

@@ -61,11 +61,15 @@ The web app calls these with `credentials: 'include'`.
 
 ## CORS
 
-Default allowed origins are `http://localhost:5173` and `http://127.0.0.1:5173`, with credentials enabled so the cookie works from the Vite dev server.
+Set `ALLOWED_ORIGINS` to a comma-separated list of exact UI origins (the web app and the admin panel, not `*`). `ALLOWED_ORIGINS=*` disables credentials and history cookies will not be sent cross-origin.
 
-Set `ALLOWED_ORIGINS` to a comma-separated list in production (the UI origin, not `*`). `ALLOWED_ORIGINS=*` disables credentials and history cookies will not be sent cross-origin.
+If `ALLOWED_ORIGINS` is empty, CORS is off and only same-origin requests work, unless `APP_ENV=development` is set. That allows `http://localhost:5173`, `http://127.0.0.1:5173` and the same hosts on port `5174` (the admin panel), with credentials, for the Vite dev servers.
 
 Cross-origin requests get `SameSite=None; Secure`. Chromium treats `http://localhost` and `http://127.0.0.1` as secure enough for that cookie during local development.
+
+## Admin sessions
+
+`POST /api/admin/login` returns a JWT that lasts `ADMIN_TOKEN_TTL` (default `2h`, maximum `24h`). `POST /api/admin/logout` revokes the caller's token immediately. Revoked tokens are remembered in memory only, so a server restart forgets them; they still expire on schedule. Tokens without an ID (issued by older versions) are rejected, so everyone logs in again after an upgrade.
 
 ## Production with PM2
 
@@ -81,7 +85,7 @@ Copy these into one folder on the server (for example `/opt/howfast`):
 
 - `howfast-server` (the binary)
 - `ecosystem.config.cjs`
-- `.env` with production values: `DATABASE_URL`, `ALLOWED_ORIGINS`, `ADMIN_USER`, `ADMIN_PASS`, `JWT_SECRET`, and optionally `AUDIT_RETENTION_DAYS`. Lock it down with `chmod 600 .env`.
+- `.env` with production values: `DATABASE_URL`, `ALLOWED_ORIGINS`, `PUBLIC_BASE_URL`, `ADMIN_USER`, `ADMIN_PASS`, `JWT_SECRET`, and optionally `AUDIT_RETENTION_DAYS`. Lock it down with `chmod 600 .env`.
 
 Then, on the server:
 

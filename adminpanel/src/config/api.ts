@@ -7,6 +7,9 @@ export function apiUrl(path: string): string {
   return `${API_BASE}${withApi}`;
 }
 
+/** Fired when the API rejects the admin token (expired, revoked or invalid). */
+export const UNAUTHORIZED_EVENT = "admin-unauthorized";
+
 /** Fetch wrapper that automatically injects the admin JWT from localStorage. */
 export async function adminFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = localStorage.getItem("admin_token");
@@ -17,5 +20,9 @@ export async function adminFetch(path: string, init: RequestInit = {}): Promise<
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
   }
-  return fetch(apiUrl(path), { ...init, headers });
+  const res = await fetch(apiUrl(path), { ...init, headers });
+  if (res.status === 401) {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
+  return res;
 }

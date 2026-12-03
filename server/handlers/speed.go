@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -115,7 +116,35 @@ func ServerInfo(c echo.Context) error {
 	})
 }
 
+// publicBaseURL is the externally visible origin of this API (PUBLIC_BASE_URL).
+// When set, /api/server builds its URLs from it and ignores the request's Host
+// header, so a forged Host can never appear in a response.
+var publicBaseURL string
+
+// SetPublicBaseURL validates and stores PUBLIC_BASE_URL. An empty value is
+// allowed and means "derive the URLs from the request".
+func SetPublicBaseURL(raw string) error {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == "" {
+		publicBaseURL = ""
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("must be an origin like https://api.example.com (no credentials, path or query)")
+	}
+	publicBaseURL = u.Scheme + "://" + u.Host
+	return nil
+}
+
+// HasPublicBaseURL reports whether PUBLIC_BASE_URL is configured.
+func HasPublicBaseURL() bool { return publicBaseURL != "" }
+
 func baseURL(c echo.Context) string {
+	if publicBaseURL != "" {
+		return publicBaseURL
+	}
 	scheme := "http"
 	if c.IsTLS() || c.Request().Header.Get("X-Forwarded-Proto") == "https" {
 		scheme = "https"

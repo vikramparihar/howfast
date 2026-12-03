@@ -22,6 +22,7 @@
 #
 # Required app settings that must match these hostnames:
 #   server/.env       ALLOWED_ORIGINS=https://letsfast.beedoob.com,https://admin.letsfast.beedoob.com
+#                     PUBLIC_BASE_URL=https://api.letsfast.beedoob.com
 #   web build         VITE_API_BASE_URL=https://api.letsfast.beedoob.com
 #                     VITE_SITE_URL=https://letsfast.beedoob.com
 #   adminpanel build  VITE_API_BASE_URL=https://api.letsfast.beedoob.com

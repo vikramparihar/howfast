@@ -27,7 +27,7 @@
             color="neutral"
             class="w-full justify-start gap-2"
             leading-icon="i-lucide-log-out"
-            @click="logout"
+            @click="logout()"
           >
             Logout
           </UButton>
@@ -46,14 +46,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted, onUnmounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useStore } from "vuex";
+import { UNAUTHORIZED_EVENT } from "./config/api";
+import { tokenExpiryMs } from "./lib/token";
 
 const store = useStore();
 const router = useRouter();
 
 const isAuthenticated = computed(() => store.getters["auth/isAuthenticated"]);
+const token = computed<string | null>(() => store.getters["auth/token"]);
 
 const navItems = [
   { to: "/dashboard", label: "Dashboard",  icon: "i-lucide-layout-dashboard" },
@@ -63,8 +66,35 @@ const navItems = [
   { to: "/trends",    label: "Trends",     icon: "i-lucide-trending-up" },
 ];
 
-function logout() {
-  store.dispatch("auth/logout");
-  router.push("/login");
+/** remote=false skips the server call, for tokens that are already dead. */
+async function logout(remote = true) {
+  await store.dispatch("auth/logout", { remote });
+  if (router.currentRoute.value.path !== "/login") {
+    await router.push("/login");
+  }
 }
+
+// Sign out automatically when the token expires.
+let expiryTimer: number | undefined;
+watch(
+  token,
+  (t) => {
+    window.clearTimeout(expiryTimer);
+    const exp = t ? tokenExpiryMs(t) : null;
+    if (exp !== null) {
+      expiryTimer = window.setTimeout(() => void logout(false), Math.max(exp - Date.now(), 0));
+    }
+  },
+  { immediate: true },
+);
+
+// Sign out when the API rejects the token (expired, revoked, or the server restarted with a new secret).
+function onUnauthorized() {
+  if (isAuthenticated.value) void logout(false);
+}
+onMounted(() => window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized));
+onUnmounted(() => {
+  window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  window.clearTimeout(expiryTimer);
+});
 </script>

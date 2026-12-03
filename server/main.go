@@ -53,10 +53,22 @@ func main() {
 		Limit:   "64K",
 		Skipper: func(c echo.Context) bool { return c.Path() == uploadPath },
 	}))
-	e.Use(middleware.CORSWithConfig(corsConfig()))
+	if cors, ok := corsConfig(); ok {
+		e.Use(middleware.CORSWithConfig(cors))
+	} else {
+		log.Printf("CORS disabled (same-origin only): set ALLOWED_ORIGINS, or APP_ENV=development for localhost")
+	}
 
 	if problem := handlers.AdminConfigProblem(); problem != "" {
 		log.Printf("admin API disabled: %s", problem)
+	}
+
+	// A typo here must not silently fall back to trusting the Host header.
+	if err := handlers.SetPublicBaseURL(os.Getenv("PUBLIC_BASE_URL")); err != nil {
+		log.Fatalf("PUBLIC_BASE_URL: %v", err)
+	}
+	if !handlers.HasPublicBaseURL() && !isDev() {
+		log.Printf("PUBLIC_BASE_URL is not set: /api/server URLs are built from the request Host header")
 	}
 
 	api := e.Group("/api")
@@ -72,8 +84,11 @@ func main() {
 	downloads := newTransferSlots(perIP, globalSlots, queueWait)
 	uploads := newTransferSlots(perIP, globalSlots, queueWait)
 
-	api.HEAD("/ping", handlers.Ping)
-	api.GET("/ping", handlers.Ping)
+	// A test sends ~5 pings, so 600/min per IP is far above normal use. HEAD and
+	// GET share one limiter.
+	pingLimit := newRateLimiter(600, 100, "too many requests, try again later")
+	api.HEAD("/ping", handlers.Ping, pingLimit)
+	api.GET("/ping", handlers.Ping, pingLimit)
 	api.GET("/download", handlers.Download, downloads.middleware())
 	api.POST("/upload", handlers.Upload, middleware.BodyLimit("128M"), uploads.middleware())
 	api.GET("/server", handlers.ServerInfo)
@@ -88,6 +103,7 @@ func main() {
 	// 5 login attempts per client IP, refilling one every 12 seconds.
 	admin.POST("/login", handlers.AdminLogin, newRateLimiter(5, 5, "too many login attempts, try again later"))
 	admin.Use(handlers.AdminJWTMiddleware)
+	admin.POST("/logout", handlers.AdminLogout)
 	admin.GET("/stats", handlers.AdminStats)
 	admin.GET("/clients", handlers.AdminClients)
 	admin.GET("/tests", handlers.AdminTests)
@@ -133,26 +149,37 @@ func newRateLimiter(perMinute float64, burst int, message string) echo.Middlewar
 	})
 }
 
-func corsConfig() middleware.CORSConfig {
-	origins := []string{
-		"http://localhost:5173",
-		"http://127.0.0.1:5173",
-		"http://localhost:5174",
-		"http://127.0.0.1:5174",
-	}
+// isDev reports whether APP_ENV=development, which enables the localhost
+// origins for the Vite dev servers when ALLOWED_ORIGINS is not set.
+func isDev() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "development")
+}
+
+// corsConfig builds the CORS settings. It returns false when no origin is
+// allowed, in which case CORS must stay off: an empty origin list would make
+// Echo fall back to allowing every origin.
+func corsConfig() (middleware.CORSConfig, bool) {
+	var origins []string
 	allowCreds := true
 	if v := os.Getenv("ALLOWED_ORIGINS"); v != "" {
-		parts := strings.Split(v, ",")
-		origins = make([]string, 0, len(parts))
-		for _, o := range parts {
-			o = strings.TrimSpace(o)
-			if o != "" {
+		for _, o := range strings.Split(v, ",") {
+			if o = strings.TrimSpace(o); o != "" {
 				origins = append(origins, o)
 			}
 		}
 		if len(origins) == 1 && origins[0] == "*" {
 			allowCreds = false
 		}
+	} else if isDev() {
+		origins = []string{
+			"http://localhost:5173",
+			"http://127.0.0.1:5173",
+			"http://localhost:5174",
+			"http://127.0.0.1:5174",
+		}
+	}
+	if len(origins) == 0 {
+		return middleware.CORSConfig{}, false
 	}
 
 	return middleware.CORSConfig{
@@ -171,7 +198,7 @@ func corsConfig() middleware.CORSConfig {
 			echo.HeaderAuthorization,
 			"Range",
 		},
-	}
+	}, true
 }
 
 func loadEnv() {

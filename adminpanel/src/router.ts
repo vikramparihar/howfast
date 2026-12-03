@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
+import { isTokenValid } from "./lib/token";
 import DashboardPage from "./pages/DashboardPage.vue";
 import LoginPage from "./pages/LoginPage.vue";
 import ClientsPage from "./pages/ClientsPage.vue";
@@ -20,8 +21,7 @@ export const router = createRouter({
 });
 
 router.beforeEach((to) => {
-  const token = localStorage.getItem("admin_token");
-  if (!to.meta.public && !token) {
+  if (!to.meta.public && !isTokenValid(localStorage.getItem("admin_token"))) {
     return "/login";
   }
 });

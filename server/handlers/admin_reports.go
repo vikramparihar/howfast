@@ -19,6 +19,13 @@ func dbUnavailable(c echo.Context) error {
 	return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "admin db unavailable"})
 }
 
+// internalError logs the real error server-side and returns a generic message,
+// so database details never reach the browser.
+func internalError(c echo.Context, err error) error {
+	c.Logger().Errorf("admin %s %s: %v", c.Request().Method, c.Path(), err)
+	return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal error"})
+}
+
 // AdminStats handles GET /api/admin/stats.
 func AdminStats(c echo.Context) error {
 	if adminDB == nil {
@@ -26,7 +33,7 @@ func AdminStats(c echo.Context) error {
 	}
 	res, err := adminDB.AdminStats(c.Request().Context())
 	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return internalError(c, err)
 	}
 	return c.JSON(http.StatusOK, res)
 }
@@ -38,7 +45,7 @@ func AdminClients(c echo.Context) error {
 	}
 	rows, err := adminDB.AdminClients(c.Request().Context())
 	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return internalError(c, err)
 	}
 	if rows == nil {
 		rows = []store.ClientRow{}
@@ -55,7 +62,7 @@ func AdminTests(c echo.Context) error {
 	limit, _ := strconv.Atoi(c.QueryParam("limit"))
 	tests, total, err := adminDB.AdminTests(c.Request().Context(), page, limit)
 	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return internalError(c, err)
 	}
 	if tests == nil {
 		tests = []store.SpeedTest{}
@@ -84,7 +91,7 @@ func AdminAudit(c echo.Context) error {
 	eventType := c.QueryParam("event_type")
 	events, total, err := adminDB.AdminAudit(c.Request().Context(), page, limit, eventType)
 	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return internalError(c, err)
 	}
 	if events == nil {
 		events = []store.AuditEvent{}
@@ -110,7 +117,7 @@ func AdminTrends(c echo.Context) error {
 	}
 	points, err := adminDB.AdminTrends(c.Request().Context())
 	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return internalError(c, err)
 	}
 	if points == nil {
 		points = []store.TrendPoint{}

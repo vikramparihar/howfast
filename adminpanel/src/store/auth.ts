@@ -1,5 +1,6 @@
 import type { Module } from "vuex";
 import { apiUrl } from "../config/api";
+import { isTokenValid } from "../lib/token";
 
 export interface AuthState {
   token: string | null;
@@ -9,15 +10,26 @@ export interface AuthState {
 
 const TOKEN_KEY = "admin_token";
 
+/** Reads the saved token, dropping it if it has already expired. */
+function loadStoredToken(): string | null {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (token && !isTokenValid(token)) {
+    localStorage.removeItem(TOKEN_KEY);
+    return null;
+  }
+  return token;
+}
+
 export const auth: Module<AuthState, unknown> = {
   namespaced: true,
   state: (): AuthState => ({
-    token: localStorage.getItem(TOKEN_KEY),
+    token: loadStoredToken(),
     loginError: null,
     loggingIn: false,
   }),
   getters: {
     isAuthenticated: (s: AuthState) => !!s.token,
+    token: (s: AuthState) => s.token,
   },
   mutations: {
     SET_TOKEN(state: AuthState, token: string) {
@@ -59,7 +71,25 @@ export const auth: Module<AuthState, unknown> = {
         commit("SET_LOGGING_IN", false);
       }
     },
-    logout({ commit }: { commit: (m: string) => void }) {
+    /**
+     * Clears the token. By default it first asks the server to revoke it, so a
+     * copied token stops working. Pass { remote: false } when the token is
+     * already expired or rejected.
+     */
+    async logout(
+      { commit, state }: { commit: (m: string) => void; state: AuthState },
+      opts: { remote?: boolean } = {},
+    ) {
+      if ((opts.remote ?? true) && state.token) {
+        try {
+          await fetch(apiUrl("/admin/logout"), {
+            method: "POST",
+            headers: { Authorization: `Bearer ${state.token}` },
+          });
+        } catch {
+          /* offline: the token still expires on its own */
+        }
+      }
       commit("CLEAR_TOKEN");
     },
   },

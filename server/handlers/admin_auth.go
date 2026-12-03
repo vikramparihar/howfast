@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/golang-jwt/jwt"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 )
 
@@ -17,7 +19,51 @@ const (
 	minJWTSecretLen  = 32
 	minAdminPassLen  = 12
 	exampleJWTSecret = "change-this-to-a-long-random-string"
+
+	defaultAdminTokenTTL = 2 * time.Hour
+	maxAdminTokenTTL     = 24 * time.Hour
+	adminClaimsKey       = "admin_claims"
 )
+
+// adminTokenTTL is how long a login token stays valid (ADMIN_TOKEN_TTL, e.g.
+// "30m" or "4h"). It defaults to 2 hours and is capped at 24 hours.
+func adminTokenTTL() time.Duration {
+	d, err := time.ParseDuration(os.Getenv("ADMIN_TOKEN_TTL"))
+	if err != nil || d <= 0 {
+		return defaultAdminTokenTTL
+	}
+	if d > maxAdminTokenTTL {
+		return maxAdminTokenTTL
+	}
+	return d
+}
+
+// revokedTokens remembers logged-out token IDs until those tokens would have
+// expired anyway. It lives in memory, so a server restart forgets it; tokens are
+// short-lived, which bounds that gap.
+var revokedTokens = struct {
+	sync.Mutex
+	until map[string]time.Time
+}{until: make(map[string]time.Time)}
+
+func revokeToken(id string, exp time.Time) {
+	revokedTokens.Lock()
+	defer revokedTokens.Unlock()
+	now := time.Now()
+	for k, t := range revokedTokens.until {
+		if t.Before(now) {
+			delete(revokedTokens.until, k)
+		}
+	}
+	revokedTokens.until[id] = exp
+}
+
+func isRevoked(id string) bool {
+	revokedTokens.Lock()
+	defer revokedTokens.Unlock()
+	exp, ok := revokedTokens.until[id]
+	return ok && exp.After(time.Now())
+}
 
 // AdminConfigProblem reports why the admin API is disabled, or "" when the
 // ADMIN_USER / ADMIN_PASS / JWT_SECRET settings are usable.
@@ -68,10 +114,13 @@ func AdminLogin(c echo.Context) error {
 		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid credentials"})
 	}
 
-	claims := &jwt.StandardClaims{
+	now := time.Now()
+	expires := now.Add(adminTokenTTL())
+	claims := jwt.RegisteredClaims{
+		ID:        uuid.NewString(), // lets logout revoke this exact token
 		Subject:   jwtSubject,
-		IssuedAt:  time.Now().Unix(),
-		ExpiresAt: time.Now().Add(24 * time.Hour).Unix(),
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(expires),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString([]byte(secret))
@@ -79,7 +128,20 @@ func AdminLogin(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "could not sign token"})
 	}
 
-	return c.JSON(http.StatusOK, map[string]string{"token": signed})
+	return c.JSON(http.StatusOK, map[string]any{"token": signed, "expires_at": expires.Unix()})
+}
+
+// AdminLogout handles POST /api/admin/logout. It revokes the caller's token so
+// it stops working immediately, even if it was copied somewhere.
+func AdminLogout(c echo.Context) error {
+	if claims, ok := c.Get(adminClaimsKey).(*jwt.RegisteredClaims); ok && claims.ID != "" {
+		exp := time.Now().Add(maxAdminTokenTTL)
+		if claims.ExpiresAt != nil {
+			exp = claims.ExpiresAt.Time
+		}
+		revokeToken(claims.ID, exp)
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 // AdminJWTMiddleware validates the Bearer JWT on /api/admin/* routes.
@@ -96,19 +158,23 @@ func AdminJWTMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		tokenStr := strings.TrimPrefix(auth, "Bearer ")
 
-		token, err := jwt.ParseWithClaims(tokenStr, &jwt.StandardClaims{}, func(t *jwt.Token) (interface{}, error) {
-			if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, echo.ErrUnauthorized
-			}
-			return []byte(secret), nil
-		})
+		// Only HS256 is accepted, the token must carry an expiry, and the
+		// subject must match the one issued by AdminLogin.
+		token, err := jwt.ParseWithClaims(tokenStr, &jwt.RegisteredClaims{},
+			func(*jwt.Token) (any, error) { return []byte(secret), nil },
+			jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+			jwt.WithExpirationRequired(),
+			jwt.WithSubject(jwtSubject),
+		)
 		if err != nil || !token.Valid {
 			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid token"})
 		}
-		claims, ok := token.Claims.(*jwt.StandardClaims)
-		if !ok || claims.Subject != jwtSubject {
-			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid token claims"})
+		// Tokens must carry an ID (older ones did not) and must not be logged out.
+		claims, ok := token.Claims.(*jwt.RegisteredClaims)
+		if !ok || claims.ID == "" || isRevoked(claims.ID) {
+			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid token"})
 		}
+		c.Set(adminClaimsKey, claims)
 
 		return next(c)
 	}
