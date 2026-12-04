@@ -1,34 +1,47 @@
-# howfast — Caddy v2 config for three sites:
-#   WEB_DOMAIN    static Vue SPA            (web/dist)
-#   API_DOMAIN    Go Echo API               (reverse proxy to localhost:8080)
-#   ADMIN_DOMAIN  superadmin Vue SPA        (adminpanel/dist)
+# howfast — Caddy v2 production config
 #
-# Test deployment (defaults below):
-#   Frontend    https://letsfast.beedoob.com
-#   Backend     https://api.letsfast.beedoob.com
-#   Superadmin  https://admin.letsfast.beedoob.com
+#   whatmyspeed.com        web: static Vue app           /srv/howfast/web
+#   api.whatmyspeed.com    public API: reverse proxy to the Go server
+#   admin.whatmyspeed.com  admin: static Vue app         /srv/howfast/admin
+#                               plus /api/admin/* proxied to the Go server
 #
-# DNS: create A (or CNAME) records for all three hostnames pointing at the
-# server. Ports 80 and 443 must be reachable so Caddy can get certificates.
+# /api/admin/* is served ONLY on the admin hostname and is blocked (404) on the
+# public API hostname. The admin panel is built to call its own origin, so the
+# optional IP allowlist in the admin block protects both the UI and its API.
 #
-# Local run without DNS (from the repo root, after building both SPAs):
-#   WEB_DOMAIN=howfast.localhost API_DOMAIN=api.howfast.localhost ADMIN_DOMAIN=admin.howfast.localhost caddy run --config deploy/Caddyfile --adapter caddyfile
+# Install as /etc/caddy/Caddyfile. See deploy/DEPLOYMENT.md for the full guide.
 #
-# Override any of these with environment variables:
+# Everything below has a production default and can be overridden with
+# environment variables (for example in `systemctl edit caddy`):
 #   WEB_DOMAIN, API_DOMAIN, ADMIN_DOMAIN   hostnames
-#   WEB_ROOT, ADMIN_ROOT                   built dist folders
-#   API_UPSTREAM                           Go server (default 127.0.0.1:8080)
-#   ACME_EMAIL                             Let's Encrypt contact
+#   WEB_ROOT, ADMIN_ROOT                   folders with the built SPAs
+#   API_UPSTREAM                           Go server address (127.0.0.1:8080)
 #
-# Required app settings that must match these hostnames:
-#   server/.env       ALLOWED_ORIGINS=https://letsfast.beedoob.com,https://admin.letsfast.beedoob.com
-#                     PUBLIC_BASE_URL=https://api.letsfast.beedoob.com
-#   web build         VITE_API_BASE_URL=https://api.letsfast.beedoob.com
-#                     VITE_SITE_URL=https://letsfast.beedoob.com
-#   adminpanel build  VITE_API_BASE_URL=https://api.letsfast.beedoob.com
+# Local test without DNS: set the three domains to *.localhost names and the two
+# roots to your dist folders, then `caddy run --config deploy/Caddyfile`.
+#
+# To get Let's Encrypt expiry emails, add `email you@example.com` to the global
+# block below.
 
 {
-	email {$ACME_EMAIL:admin@a3ox.com}
+	# Let's Encrypt expiry notices. Replace with your real address: example.com is rejected.
+	# email you@yourdomain.com
+
+	servers {
+		timeouts {
+			# Drop clients that stall while sending headers or sit idle. Body read
+			# and write timeouts are left off on purpose: speed-test transfers can
+			# legitimately take minutes.
+			read_header 10s
+			idle 2m
+		}
+
+		# Trust Cloudflare edge IPs so logs/rate limits see the real visitor IP
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 \
+			141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 \
+			198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22
+		client_ip_headers CF-Connecting-IP
+	}
 }
 
 # Shared snippets ------------------------------------------------------------
@@ -40,6 +53,13 @@
 		Referrer-Policy "strict-origin-when-cross-origin"
 		-Server
 	}
+}
+
+# Cloudflare Origin CA certificate for the three sites. Cloudflare's SSL mode for
+# the zone must be "Full (strict)". Paths default to /etc/caddy/certs; set
+# ORIGIN_CERT and ORIGIN_KEY (for example in `systemctl edit caddy`) if yours differ.
+(origin_tls) {
+	tls {$ORIGIN_CERT:/etc/caddy/certs/origin.pem} {$ORIGIN_KEY:/etc/caddy/certs/origin-key.pem}
 }
 
 # Vite output: hashed files under /assets are immutable, everything else
@@ -62,26 +82,14 @@
 	}
 }
 
-# Frontend -------------------------------------------------------------------
-
-{$WEB_DOMAIN:letsfast.beedoob.com} {
-	import security_headers
-	header X-Frame-Options "SAMEORIGIN"
-	import spa {$WEB_ROOT:./web/dist}
-}
-
-# Backend API ----------------------------------------------------------------
-# CORS and cookies are handled by the Go server (ALLOWED_ORIGINS), so Caddy adds
-# no CORS headers. Caddy sets X-Forwarded-For / X-Forwarded-Proto, which the
-# server uses for the audit-log client IP and the Secure cookie flag.
-# No `encode` here: /api/download is random (incompressible) bytes.
-
-{$API_DOMAIN:api.letsfast.beedoob.com} {
-	import security_headers
-	header X-Frame-Options "DENY"
-
+# Go API. Caddy sets X-Forwarded-For / X-Forwarded-Proto, which the server uses
+# for the audit-log client IP, the per-IP rate limits and the Secure cookie flag.
+# header_up sends the real visitor IP ({client_ip}, taken from CF-Connecting-IP
+# because the connection came from Cloudflare) instead of the Cloudflare edge IP.
+# flush_interval -1 streams speed-test bodies instead of buffering them.
+(api_proxy) {
 	reverse_proxy {$API_UPSTREAM:127.0.0.1:8080} {
-		# Stream speed-test bodies instead of buffering them.
+		header_up X-Forwarded-For {client_ip}
 		flush_interval -1
 
 		health_uri /api/health
@@ -90,18 +98,69 @@
 	}
 }
 
+# Frontend -------------------------------------------------------------------
+
+{$WEB_DOMAIN:whatmyspeed.com} {
+	import security_headers
+	import origin_tls
+	header X-Frame-Options "SAMEORIGIN"
+	log
+	import spa {$WEB_ROOT:/srv/howfast/web}
+}
+
+# Public API -----------------------------------------------------------------
+# CORS and cookies are handled by the Go server (ALLOWED_ORIGINS), so Caddy adds
+# no CORS headers. No `encode`: /api/download is random (incompressible) bytes.
+
+{$API_DOMAIN:api.whatmyspeed.com} {
+	import security_headers
+	import origin_tls
+	header X-Frame-Options "DENY"
+	log
+
+	# The admin API is only reachable through the admin hostname.
+	@admin path /api/admin /api/admin/*
+	handle @admin {
+		respond "Not found" 404
+	}
+
+	handle {
+		# Largest legitimate body is a 128 MB upload; the Go server enforces the
+		# exact per-route limits.
+		request_body {
+			max_size 130MB
+		}
+		import api_proxy
+	}
+}
+
 # Superadmin -----------------------------------------------------------------
 
-{$ADMIN_DOMAIN:admin.letsfast.beedoob.com} {
+{$ADMIN_DOMAIN:admin.whatmyspeed.com} {
 	import security_headers
+	import origin_tls
 	header {
 		X-Frame-Options "DENY"
 		X-Robots-Tag "noindex, nofollow, noarchive"
-	}
 
-	# Optional hardening: only allow your office/VPN IPs to load the admin UI.
+		# Locks scripts to this origin, which blocks injected inline or remote
+		# scripts that could steal the admin token. The extra hosts are the Google
+		# Fonts and Iconify icon services the admin panel loads at runtime. To debug
+		# a blocked resource, rename this to Content-Security-Policy-Report-Only.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://api.iconify.design https://api2.iconify.design https://api.simplesvg.com https://api.unisvg.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+	}
+	log
+
+	# Optional hardening: only allow your office/VPN IPs to reach the admin panel
+	# and its API. Uncomment and replace the example addresses.
 	# @blocked not remote_ip 203.0.113.10 198.51.100.0/24
 	# respond @blocked "Forbidden" 403
 
-	import spa {$ADMIN_ROOT:./adminpanel/dist}
+	# Only the admin API is proxied here; the public speed-test endpoints are not.
+	handle /api/admin/* {
+		header >Cache-Control "no-store"
+		import api_proxy
+	}
+
+	import spa {$ADMIN_ROOT:/srv/howfast/admin}
 }

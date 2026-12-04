@@ -10,3 +10,7 @@ server/howfast-server
 .env
 server/.env
 .DS_Store
+rsa-key-20261201
+
+# TLS certificates and private keys (never commit)
+certificates/

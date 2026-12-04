@@ -19,9 +19,14 @@ function replaceSiteUrl(text: string, siteUrl: string): string {
 function siteUrlPlugin(siteUrl: string): Plugin {
   const seoFiles = ["robots.txt", "sitemap.xml"] as const;
   const publicDir = resolve(rootDir, "public");
+  let outDir = resolve(rootDir, "dist");
 
   return {
     name: "howfast-site-url",
+    configResolved(config) {
+      // Honor --outDir / build.outDir instead of assuming "dist".
+      outDir = resolve(config.root, config.build.outDir);
+    },
     transformIndexHtml(html) {
       return replaceSiteUrl(html, siteUrl);
     },
@@ -38,7 +43,6 @@ function siteUrlPlugin(siteUrl: string): Plugin {
       }
     },
     closeBundle() {
-      const outDir = resolve(rootDir, "dist");
       for (const name of seoFiles) {
         const src = readFileSync(resolve(publicDir, name), "utf8");
         writeFileSync(resolve(outDir, name), replaceSiteUrl(src, siteUrl));

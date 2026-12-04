@@ -1,0 +1,89 @@
+# Admin panel deployment (admin.whatmyspeed.com)
+
+The admin panel is the `adminpanel/` folder. You build it on your PC, upload the output to the VPS, and Caddy serves it from `/srv/howfast/admin`. Its API calls go to `/api/admin/*` on the same hostname, and Caddy forwards them to the Go API.
+
+Before you start, the server must be set up as described in [SERVER.md](SERVER.md). Caddy must be running with the Caddyfile installed.
+
+Start with [DEPLOYMENT.md](DEPLOYMENT.md) for the order.
+
+---
+
+## 1. Build on your PC
+
+Run in PowerShell from the repo root:
+
+```powershell
+cd adminpanel
+$env:VITE_API_BASE_URL = "https://admin.whatmyspeed.com"
+npm install
+npm run build
+cd ..
+```
+
+`VITE_API_BASE_URL` is built into the files, so it must be set before the build runs. It must be the **admin** hostname. The admin panel calls its own origin, and Caddy proxies `/api/admin/*` from there.
+
+The admin panel uses npm, not Bun.
+
+## 2. Upload
+
+Replace `VPS_IP` with the server address:
+
+```powershell
+ssh whatmyspeed@VPS_IP "rm -rf /tmp/howfast-admin"
+scp -r adminpanel\dist whatmyspeed@VPS_IP:/tmp/howfast-admin
+```
+
+## 3. Put it in place on the VPS
+
+```bash
+sudo rm -rf /srv/howfast/admin
+sudo mv /tmp/howfast-admin /srv/howfast/admin
+sudo chown -R root:root /srv/howfast/admin
+sudo chmod -R a+rX /srv/howfast/admin
+```
+
+`index.html` must sit directly in `/srv/howfast/admin`, not inside a `dist` subfolder.
+
+## 4. Check
+
+```bash
+ls /srv/howfast/admin/index.html
+curl -sk --resolve admin.whatmyspeed.com:443:127.0.0.1 https://admin.whatmyspeed.com/ -o /dev/null -w "%{http_code}\n"
+curl -sk --resolve admin.whatmyspeed.com:443:127.0.0.1 -o /dev/null -w "%{http_code}\n" https://admin.whatmyspeed.com/api/admin/stats
+```
+
+The first `curl` should print `200`. The second should print `401` (it needs a login).
+
+In a browser, open `https://admin.whatmyspeed.com`, sign in with `ADMIN_USER` and `ADMIN_PASS` from the server's `ecosystem.config.cjs`, and check that the dashboard loads.
+
+## 5. Update later
+
+Repeat steps 1 to 3. No Caddy restart is needed.
+
+---
+
+## Alternative: build on the server
+
+If you build on the VPS instead, the source is the git checkout in `/opt/howfast/src`:
+
+```bash
+cd /opt/howfast/src/adminpanel
+npm install
+VITE_API_BASE_URL=https://admin.whatmyspeed.com npm run build
+sudo rm -rf /srv/howfast/admin
+sudo mv /opt/howfast/src/adminpanel/dist /srv/howfast/admin
+sudo chown -R root:root /srv/howfast/admin
+sudo chmod -R a+rX /srv/howfast/admin
+```
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| `curl` returns 404 for `/` | `index.html` is not in `/srv/howfast/admin`. Check the `ls` output in step 4. |
+| Login page loads but login does nothing | The build used the wrong `VITE_API_BASE_URL`. Rebuild with `https://admin.whatmyspeed.com` (step 1). |
+| Login works but the page shows errors for fonts or icons | The Content-Security-Policy blocks a resource the admin panel loads. Check the browser console. The allowed sources are listed in the Caddyfile's admin block. |
+| `401` after logging in | The session expired (default 2 hours), or the token was revoked by a logout. Log in again. |
+| Admin shows "admin credentials not configured" (503) | `ADMIN_PASS` shorter than 12 characters, `JWT_SECRET` shorter than 32, or example values still set in the server's `.env`. |
