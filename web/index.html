@@ -5,41 +5,50 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#ffffff" />
 
-    <title>howfast — Free internet speed test</title>
+    <title>What's My Speed? Free Internet Speed Test | whatmyspeed</title>
     <meta
       name="description"
-      content="Test your download speed in seconds. howfast is a minimal speed test with 30-day history, latency info, and easy sharing."
+      content="Free internet speed test. Check your download speed, upload speed and latency in seconds, and track your last 30 days of results. No app or sign-up needed."
     />
     <meta
       name="keywords"
-      content="speed test, internet speed test, download speed, Mbps, broadband test, latency, wifi speed test"
+      content="what's my speed, internet speed test, speed test, check internet speed, download speed, upload speed, ping test, latency test, Mbps, broadband speed test, wifi speed test"
     />
-    <meta name="author" content="howfast" />
-    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="author" content="whatmyspeed" />
+    <meta name="application-name" content="whatmyspeed" />
+    <meta name="apple-mobile-web-app-title" content="whatmyspeed" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
     <link rel="canonical" href="__SITE_URL__/" />
     <link rel="alternate" hreflang="en" href="__SITE_URL__/" />
     <link rel="alternate" hreflang="x-default" href="__SITE_URL__/" />
 
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="howfast" />
-    <meta property="og:title" content="howfast — Free internet speed test" />
+    <meta property="og:site_name" content="whatmyspeed" />
+    <meta property="og:title" content="whatmyspeed — Free Internet Speed Test" />
     <meta
       property="og:description"
-      content="Measure your download speed instantly. Compare with your last 30 days of tests."
+      content="Check your download speed, upload speed and latency in seconds. Compare with your last 30 days of tests."
     />
     <meta property="og:url" content="__SITE_URL__/" />
     <meta property="og:image" content="__SITE_URL__/logo.png" />
-    <meta property="og:image:alt" content="howfast speed test" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="256" />
+    <meta property="og:image:height" content="256" />
+    <meta property="og:image:alt" content="whatmyspeed internet speed test logo" />
     <meta property="og:locale" content="en_US" />
 
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="howfast — Free internet speed test" />
+    <meta name="twitter:title" content="whatmyspeed — Free Internet Speed Test" />
     <meta
       name="twitter:description"
-      content="Measure your download speed instantly. Compare with your last 30 days of tests."
+      content="Check your download speed, upload speed and latency in seconds. Compare with your last 30 days of tests."
     />
     <meta name="twitter:image" content="__SITE_URL__/logo.png" />
-    <meta name="twitter:image:alt" content="howfast speed test" />
+    <meta name="twitter:image:alt" content="whatmyspeed internet speed test logo" />
 
     <link rel="icon" href="/logo.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/logo.png" />
@@ -47,32 +56,74 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap"
       rel="stylesheet"
     />
 
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "howfast",
-        "url": "__SITE_URL__/",
-        "description": "Minimal internet download speed test with optional 30-day history and latency metrics.",
-        "applicationCategory": "UtilityApplication",
-        "operatingSystem": "Any",
-        "browserRequirements": "Requires JavaScript",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        }
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "__SITE_URL__/#website",
+            "url": "__SITE_URL__/",
+            "name": "whatmyspeed",
+            "alternateName": ["What's My Speed", "whatmyspeed.com"],
+            "description": "Free internet speed test for download speed, upload speed and latency, with a 30-day history of your results.",
+            "inLanguage": "en",
+            "publisher": { "@id": "__SITE_URL__/#organization" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "__SITE_URL__/#organization",
+            "name": "whatmyspeed",
+            "url": "__SITE_URL__/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "__SITE_URL__/logo.png",
+              "width": 256,
+              "height": 256
+            }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "__SITE_URL__/#webapp",
+            "name": "whatmyspeed internet speed test",
+            "url": "__SITE_URL__/",
+            "description": "Measure your internet download speed, upload speed and latency in your browser, and compare with your last 30 days of tests.",
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "Any",
+            "browserRequirements": "Requires JavaScript",
+            "inLanguage": "en",
+            "isAccessibleForFree": true,
+            "featureList": [
+              "Download speed test",
+              "Upload speed test",
+              "Latency (ping) measurement",
+              "30-day history of results",
+              "Share your result"
+            ],
+            "isPartOf": { "@id": "__SITE_URL__/#website" },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          }
+        ]
       }
     </script>
   </head>
   <body>
     <noscript>
+      <h1>whatmyspeed — Free Internet Speed Test</h1>
       <p>
-        howfast needs JavaScript to run the speed test. Enable JavaScript and reload this page.
+        Check your download speed, upload speed and latency in seconds, and track your last 30 days
+        of results. No app or sign-up needed.
+      </p>
+      <p>
+        whatmyspeed needs JavaScript to run the speed test. Enable JavaScript and reload this page.
       </p>
     </noscript>
     <div id="app" class="isolate"></div>

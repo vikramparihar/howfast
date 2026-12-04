@@ -8,6 +8,15 @@ import UploadTestWorker from "../workers/uploadtest.worker?worker";
 export type TestPhase = "idle" | "running" | "done" | "error";
 export type UploadPhase = "idle" | "running" | "done" | "error";
 
+export interface ClientInfo {
+  ip: string;
+  city?: string;
+  region?: string;
+  country_code?: string;
+  isp?: string;
+  local?: boolean;
+}
+
 export interface SpeedState {
   phase: TestPhase;
   liveMbps: number;
@@ -16,6 +25,7 @@ export interface SpeedState {
   error: string | null;
   showDetails: boolean;
   serverName: string | null;
+  clientInfo: ClientInfo | null;
   history: HistorySummary | null;
   historyError: string | null;
   savedRun: HistoryRun | null;
@@ -51,6 +61,7 @@ export default createStore({
     error: null,
     showDetails: false,
     serverName: null,
+    clientInfo: null,
     history: null,
     historyError: null,
     savedRun: null,
@@ -99,6 +110,9 @@ export default createStore({
     setServerName(state: SpeedState, name: string) {
       state.serverName = name;
     },
+    setClientInfo(state: SpeedState, info: ClientInfo | null) {
+      state.clientInfo = info;
+    },
     setHistory(state: SpeedState, summary: HistorySummary | null) {
       state.history = summary;
     },
@@ -126,6 +140,16 @@ export default createStore({
         if (!res.ok) return;
         const data = (await res.json()) as { name?: string };
         if (data.name) commit("setServerName", data.name);
+      } catch {
+        /* optional */
+      }
+    },
+
+    async loadClientInfo({ commit }: { commit: (m: string, p?: unknown) => void }) {
+      try {
+        const res = await fetch(apiUrl("/client-info"), { cache: "no-store" });
+        if (!res.ok) return;
+        commit("setClientInfo", (await res.json()) as ClientInfo);
       } catch {
         /* optional */
       }

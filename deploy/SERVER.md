@@ -138,6 +138,12 @@ sudo env PATH=$PATH:/usr/bin pm2 startup systemd -u whatmyspeed --hp /home/whatm
 
 The last command installs a boot service. If PM2 prints another command to run, run that too.
 
+**Applying changes later.** `pm2 restart` does not re-read `.env` or `ecosystem.config.cjs`, so the API keeps its old settings. After editing either file, recreate the process:
+
+```bash
+sudo -u whatmyspeed -H bash -c 'cd /opt/howfast/server && pm2 delete howfast-server; pm2 start ecosystem.config.cjs && pm2 save'
+```
+
 Check it:
 
 ```bash
@@ -215,21 +221,21 @@ The first command should print `{"status":"ok"}`. The second should print the sa
 sudo -u whatmyspeed cp /opt/howfast/src/server/ecosystem.config.cjs /opt/howfast/server/
 ```
 
-Then restart with `--update-env` (below).
+Then apply it with the command in step 5.
 
 ```bash
 sudo -u whatmyspeed git -C /opt/howfast/src pull
 cd /opt/howfast/src/server
 sudo -u whatmyspeed cp /opt/howfast/server/howfast-server /opt/howfast/server/howfast-server.prev
 sudo -u whatmyspeed -H env CGO_ENABLED=0 /usr/local/go/bin/go build -trimpath -o /opt/howfast/server/howfast-server .
-sudo -u whatmyspeed -H pm2 restart howfast-server --update-env
+sudo -u whatmyspeed -H bash -c 'cd /opt/howfast/server && pm2 delete howfast-server; pm2 start ecosystem.config.cjs && pm2 save'
 ```
 
 To roll back the API:
 
 ```bash
 sudo -u whatmyspeed mv /opt/howfast/server/howfast-server.prev /opt/howfast/server/howfast-server
-sudo -u whatmyspeed -H pm2 restart howfast-server --update-env
+sudo -u whatmyspeed -H bash -c 'cd /opt/howfast/server && pm2 delete howfast-server; pm2 start ecosystem.config.cjs && pm2 save'
 ```
 
 **Caddyfile.** After `git pull`, install, validate, and restart:
@@ -253,6 +259,6 @@ sudo systemctl restart caddy
 | `caddy validate` says `unrecognized servers option 'trusted_proxies'` | Caddy is older than 2.7. Upgrade it (step 6.1). |
 | `systemctl reload caddy` fails after an upgrade | Use `sudo systemctl restart caddy` instead. |
 | API does not start | `pm2 logs howfast-server`. Usually `DATABASE_URL` is wrong or the VPS IP is missing from the database's trusted sources. |
-| Speed test shows CORS errors | `ALLOWED_ORIGINS` must match the web address exactly, with `https://` and no trailing slash. Restart PM2 with `--update-env` after changing it. |
-| Admin login fails | Check `ADMIN_USER` and `ADMIN_PASS` in `/opt/howfast/server/.env`. After any change, run `pm2 restart howfast-server --update-env`. |
+| Speed test shows CORS errors | `ALLOWED_ORIGINS` must match the web address exactly, with `https://` and no trailing slash. Apply it with the command in step 5. |
+| Admin login fails | Check `ADMIN_USER` and `ADMIN_PASS` in `/opt/howfast/server/.env`. After any change, apply it with the command in step 5. |
 | Go build fails with `Killed` | The server ran out of memory. Add swap (step 3) and build again. |

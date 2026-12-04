@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { useStore } from "vuex";
 import FastLogo from "./components/FastLogo.vue";
 import HistoryChart from "./components/HistoryChart.vue";
+import IpAddress from "./components/IpAddress.vue";
 import ShareLinks from "./components/ShareLinks.vue";
 import SpeedGauge from "./components/SpeedGauge.vue";
 import { insightFor } from "./lib/history";
@@ -17,6 +18,13 @@ const pingMs = computed(() => store.state.pingMs);
 const showDetails = computed(() => store.state.showDetails);
 const error = computed(() => store.state.error);
 const serverName = computed(() => store.state.serverName);
+const clientInfo = computed(() => store.state.clientInfo);
+const clientLocation = computed(() => {
+  const c = clientInfo.value;
+  if (!c) return "";
+  if (c.local) return "Local network";
+  return [c.city, c.country_code].filter(Boolean).join(", ");
+});
 const history = computed(() => store.state.history);
 const historyError = computed(() => store.state.historyError);
 const savedRun = computed(() => store.state.savedRun);
@@ -87,6 +95,7 @@ function stopTest() {
 
 onMounted(async () => {
   await store.dispatch("ensureClient");
+  void store.dispatch("loadClientInfo");
   await store.dispatch("loadHistory");
   store.dispatch("startTest");
 });
@@ -128,6 +137,8 @@ onMounted(async () => {
             @stop="stopTest"
             @restart="rerun"
           />
+
+          <IpAddress v-if="clientInfo?.ip" :ip="clientInfo.ip" />
 
           <p v-if="lastTimeLabel" class="m-0 text-sm font-medium text-muted">
             {{ lastTimeLabel }}
@@ -193,6 +204,14 @@ onMounted(async () => {
               <div v-if="serverName" class="flex items-baseline justify-between gap-3">
                 <span class="shrink-0 text-xs uppercase tracking-wide text-muted">Server</span>
                 <span class="max-w-[60%] text-right text-sm font-medium">{{ serverName }}</span>
+              </div>
+              <div v-if="clientLocation" class="flex items-baseline justify-between gap-3">
+                <span class="shrink-0 text-xs uppercase tracking-wide text-muted">Client</span>
+                <span class="max-w-[60%] text-right text-sm font-medium">{{ clientLocation }}</span>
+              </div>
+              <div v-if="clientInfo?.isp" class="flex items-baseline justify-between gap-3">
+                <span class="shrink-0 text-xs uppercase tracking-wide text-muted">ISP</span>
+                <span class="max-w-[60%] text-right text-sm font-medium">{{ clientInfo.isp }}</span>
               </div>
               <div v-if="savedRun" class="flex items-baseline justify-between gap-3">
                 <span class="text-xs uppercase tracking-wide text-muted">Saved</span>

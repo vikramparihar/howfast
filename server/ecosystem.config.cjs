@@ -9,7 +9,8 @@
 //   3. chmod 600 .env                 (the real file holds secrets)
 //   4. pm2 start ecosystem.config.cjs
 //
-// After changing .env:  pm2 restart howfast-server --update-env
+// After changing .env, recreate the process (pm2 restart does not re-read files):
+//   pm2 delete howfast-server && pm2 start ecosystem.config.cjs && pm2 save
 //
 // .env format: KEY=VALUE per line. No quotes are needed. Lines starting with #
 // are comments. Everything after the first "=" is the value, so do not put an

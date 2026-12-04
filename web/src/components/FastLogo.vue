@@ -5,9 +5,9 @@
       src="/logo-v2.svg"
       width="88"
       height="64"
-      alt="howfast speed test"
+      alt="whatmyspeed speed test"
     />
-    <span class="wordmark">howfast</span>
+    <span class="wordmark">whatmy<span class="accent">speed</span></span>
   </h1>
 </template>
 
@@ -29,10 +29,15 @@
 }
 
 .wordmark {
-  font-size: 0.85rem;
-  font-weight: 800;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 1.1rem;
+  font-weight: 300;
   letter-spacing: 0.16em;
   text-transform: lowercase;
   color: var(--fg);
+}
+
+.accent {
+  color: var(--accent);
 }
 </style>

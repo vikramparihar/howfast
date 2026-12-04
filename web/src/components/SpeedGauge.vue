@@ -33,6 +33,7 @@ const ariaSpeed = computed(() => {
 const showUnit = computed(
   () => props.phase !== "error" && (props.phase === "running" || props.mbps > 0 || props.phase === "done"),
 );
+const waitingForSample = computed(() => props.phase === "running" && props.mbps <= 0);
 
 const ringComplete = computed(() => props.phase === "done");
 
@@ -46,10 +47,12 @@ function onControlClick() {
 
 <template>
   <div class="readout" :class="phase">
-    <p v-if="phase === 'running' || phase === 'done'" class="lead">Download</p>
+    <p v-if="phase === 'running' || phase === 'done'" class="lead">
+      {{ phase === 'running' && !waitingForSample ? 'Download · Testing…' : 'Download' }}
+    </p>
 
     <div class="row">
-      <div class="nums">
+      <div class="nums" :class="{ 'waiting-for-sample': waitingForSample }">
         <span
           class="value"
           :class="{ idle: mbps <= 0 && phase !== 'done', live: mbps > 0 || phase === 'done' }"
@@ -59,6 +62,9 @@ function onControlClick() {
           <CounterAnimeValue :mbps="displayMbps" :phase="phase" />
         </span>
         <span v-if="showUnit" class="unit">Mbps</span>
+        <span v-if="waitingForSample" class="measurement-status" role="status">
+          Measuring download…
+        </span>
       </div>
 
       <button
@@ -135,9 +141,23 @@ function onControlClick() {
 }
 
 .nums {
+  position: relative;
   display: flex;
   align-items: baseline;
   gap: 0.35rem;
+}
+
+.waiting-for-sample > :is(.value, .unit) {
+  visibility: hidden;
+}
+
+.measurement-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 1rem;
+  color: var(--muted);
 }
 
 .value {

@@ -92,6 +92,9 @@ func main() {
 	api.GET("/download", handlers.Download, downloads.middleware())
 	api.POST("/upload", handlers.Upload, middleware.BodyLimit("128M"), uploads.middleware())
 	api.GET("/server", handlers.ServerInfo)
+	// Returns the visitor's IP (city/ISP lookup is disabled). Rate limited to
+	// keep it cheap to call.
+	api.GET("/client-info", handlers.ClientInfoHandler, newRateLimiter(60, 20, "too many requests, try again later"))
 	// Each new visitor creates an audit row, so cap how fast IDs can be issued.
 	api.GET("/client", handlers.EnsureClient, newRateLimiter(300, 300, "too many requests, try again later"))
 	api.POST("/history", handlers.PostHistory)

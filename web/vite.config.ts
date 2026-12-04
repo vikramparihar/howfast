@@ -12,8 +12,11 @@ function siteUrlFromEnv(mode: string): string {
   return (env.VITE_SITE_URL || "http://localhost:5173").replace(/\/$/, "");
 }
 
+// YYYY-MM-DD of this build; fills <lastmod> in sitemap.xml.
+const buildDate = new Date().toISOString().slice(0, 10);
+
 function replaceSiteUrl(text: string, siteUrl: string): string {
-  return text.replaceAll("__SITE_URL__", siteUrl);
+  return text.replaceAll("__SITE_URL__", siteUrl).replaceAll("__BUILD_DATE__", buildDate);
 }
 
 function siteUrlPlugin(siteUrl: string): Plugin {
