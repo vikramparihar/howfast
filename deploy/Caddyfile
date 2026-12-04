@@ -64,20 +64,22 @@
 
 # Vite output: hashed files under /assets are immutable, everything else
 # (index.html, robots.txt, sitemap.xml) must revalidate.
-(spa) {
+#
+# Only files that exist are served ("/" maps to index.html). Any other path is a
+# real 404, never index.html with a 200 (that would be a "soft 404" for search
+# engines). A site whose app has client-side routes must list them with its own
+# `handle` block before importing this snippet (see the admin site below).
+(static_site) {
 	encode zstd gzip
 	root * {args[0]}
 
-	# Hashed assets: a missing file is a real 404 (never the index.html fallback).
 	handle /assets/* {
 		header Cache-Control "public, max-age=31536000, immutable"
 		file_server
 	}
 
-	# Everything else is the SPA: unknown paths fall back to index.html.
 	handle {
 		header Cache-Control "no-cache"
-		try_files {path} /index.html
 		file_server
 	}
 }
@@ -105,7 +107,23 @@
 	import origin_tls
 	header X-Frame-Options "SAMEORIGIN"
 	log
-	import spa {$WEB_ROOT:/srv/howfast/web}
+
+	# The error page itself must not answer 200 when requested directly.
+	handle /404.html {
+		error 404
+	}
+
+	import static_site {$WEB_ROOT:/srv/howfast/web}
+
+	# The web app is a single page at "/", so every other unknown path returns a
+	# 404 status with the friendly 404.html (from web/public) that is not indexed.
+	handle_errors 404 {
+		root * {$WEB_ROOT:/srv/howfast/web}
+		rewrite * /404.html
+		header Cache-Control "no-store"
+		header X-Robots-Tag "noindex"
+		file_server
+	}
 }
 
 # Public API -----------------------------------------------------------------
@@ -162,5 +180,15 @@
 		import api_proxy
 	}
 
-	import spa {$ADMIN_ROOT:/srv/howfast/admin}
+	# The admin panel has client-side routes (adminpanel/src/router.ts): these
+	# exact paths get index.html so a reload or bookmark works. Any other unknown
+	# path is a real 404. Add a path here when you add a route to the router.
+	@routes path / /login /dashboard /clients /tests /audit /trends
+	handle @routes {
+		header Cache-Control "no-cache"
+		rewrite * /index.html
+		file_server
+	}
+
+	import static_site {$ADMIN_ROOT:/srv/howfast/admin}
 }

@@ -50,9 +50,10 @@ sudo chmod -R a+rX /srv/howfast/admin
 ls /srv/howfast/admin/index.html
 curl -sk --resolve admin.whatmyspeed.com:443:127.0.0.1 https://admin.whatmyspeed.com/ -o /dev/null -w "%{http_code}\n"
 curl -sk --resolve admin.whatmyspeed.com:443:127.0.0.1 -o /dev/null -w "%{http_code}\n" https://admin.whatmyspeed.com/api/admin/stats
+curl -sk --resolve admin.whatmyspeed.com:443:127.0.0.1 -o /dev/null -w "%{http_code}\n" https://admin.whatmyspeed.com/no-such-page
 ```
 
-The first `curl` should print `200`. The second should print `401` (it needs a login).
+The first `curl` should print `200`. The second should print `401` (it needs a login). The third should print `404`: only the panel's own pages (`/`, `/login`, `/dashboard`, `/clients`, `/tests`, `/audit`, `/trends`) return `index.html`, and any other unknown path is a real 404.
 
 In a browser, open `https://admin.whatmyspeed.com`, sign in with `ADMIN_USER` and `ADMIN_PASS` from the server's `ecosystem.config.cjs`, and check that the dashboard loads.
 
@@ -83,6 +84,7 @@ sudo chmod -R a+rX /srv/howfast/admin
 | Problem | Fix |
 | --- | --- |
 | `curl` returns 404 for `/` | `index.html` is not in `/srv/howfast/admin`. Check the `ls` output in step 4. |
+| A page works when you click to it but returns 404 when you reload it | Its path is missing from the `@routes` line in the Caddyfile's admin block. Whenever you add a route to `adminpanel/src/router.ts`, add the same path there, then restart Caddy. |
 | Login page loads but login does nothing | The build used the wrong `VITE_API_BASE_URL`. Rebuild with `https://admin.whatmyspeed.com` (step 1). |
 | Login works but the page shows errors for fonts or icons | The Content-Security-Policy blocks a resource the admin panel loads. Check the browser console. The allowed sources are listed in the Caddyfile's admin block. |
 | `401` after logging in | The session expired (default 2 hours), or the token was revoked by a logout. Log in again. |

@@ -50,9 +50,10 @@ The files must sit directly in `/srv/howfast/web`, with `index.html` at the top 
 ```bash
 ls /srv/howfast/web/index.html
 curl -sk --resolve whatmyspeed.com:443:127.0.0.1 https://whatmyspeed.com/ -o /dev/null -w "%{http_code}\n"
+curl -sk --resolve whatmyspeed.com:443:127.0.0.1 https://whatmyspeed.com/no-such-page -o /dev/null -w "%{http_code}\n"
 ```
 
-The `curl` should print `200`.
+The first `curl` should print `200` and the second `404`. The web app has a single page at `/`, so any other path that is not a real file (for example `/no-such-page`) returns a real 404 with the `404.html` page. It is never `index.html` with a 200, because search engines treat that as a soft 404. `404.html` is part of the build, so upload it with the rest of `dist`.
 
 In a browser, open `https://whatmyspeed.com` and run a speed test.
 
@@ -87,6 +88,8 @@ The `mv` removes `dist` from the checkout, so the next build creates it again.
 | --- | --- |
 | `curl` returns 404 for `/` | `index.html` is not in `/srv/howfast/web`. Check the `ls` output in step 4. |
 | `curl` returns 403 | Permissions. Run the `chown` and `chmod` commands in step 3 again. |
+| Unknown paths still return 200 | The server is still running an older Caddyfile. Copy the current `deploy/Caddyfile` to `/etc/caddy/Caddyfile`, then run `sudo caddy validate --config /etc/caddy/Caddyfile` and `sudo systemctl restart caddy`. |
+| Unknown paths return 404 but with an empty body | `404.html` is missing from `/srv/howfast/web`. Upload the full `dist` contents again (step 2). |
 | The page loads but the speed test fails | The build used the wrong URLs. Run `grep -rl 'localhost:8080' /srv/howfast/web` on the VPS. If it finds a match, rebuild with the production values. |
 | `bun: command not found` on your PC | Install Bun, then run step 1 again. |
 | Blank page | Open the browser developer tools and check the console. A missing file means the upload was incomplete. Repeat steps 2 and 3. |
