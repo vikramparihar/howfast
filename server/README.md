@@ -54,10 +54,35 @@ SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 100;
 |--------|------|---------|
 | GET | `/api/client` | Issue or confirm the client cookie |
 | POST | `/api/history` | Save `{ download_mbps, ping_ms?, server_name? }` |
-| GET | `/api/history` | Tests from the last 30 days |
+| GET | `/api/history` | Tests from the last 30 days, one page at a time (see below) |
 | GET | `/api/history/summary` | Latest, previous, medians, and the last 30 scans |
 
 The web app calls these with `credentials: 'include'`.
+
+`GET /api/history` takes `limit` (default 50, maximum 100) and `offset` (default 0). It returns:
+
+```json
+{ "tests": [ ... ], "limit": 50, "offset": 0, "has_more": false }
+```
+
+Fetch the next page with `offset = offset + limit` while `has_more` is `true`.
+
+**Rate limits.** The three history routes have two limits each, and a request must pass both: a per-IP limit and a per-client limit (by the `client_id` cookie). The per-IP limit is the real protection, because anyone can mint a client id. The per-client limit stops one noisy browser using up the allowance of everyone behind the same IP. Requests over a limit get `429`. A browser can also keep at most 1000 tests inside the 30-day window; saving more returns `429` until older ones expire.
+
+| Routes | Per IP | Per client |
+|--------|--------|------------|
+| `POST /api/history` | 120 per minute, burst 30 | 10 per minute, burst 5 |
+| `GET /api/history`, `GET /api/history/summary` | 300 per minute, burst 100 | 30 per minute, burst 15 |
+
+## Speed-test traffic limits
+
+Three layers limit `/api/download` and `/api/upload`:
+
+1. **Concurrency:** `MAX_TRANSFERS_PER_IP`, `MAX_CONCURRENT_TRANSFERS` and `TRANSFER_QUEUE_WAIT` bound how many transfers run at once.
+2. **Bandwidth budget:** `IP_BANDWIDTH_GB`, `GLOBAL_BANDWIDTH_GB` and `BANDWIDTH_WINDOW` bound the total bytes moved over time. The counters are in memory, so they reset when the process restarts. The startup log prints the active budgets.
+3. **Edge:** a Cloudflare rate-limiting rule, if you add one (see `deploy/SERVER.md`).
+
+See `.env.example` for the defaults.
 
 ## CORS
 

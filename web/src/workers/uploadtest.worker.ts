@@ -30,6 +30,9 @@ async function uploadChunk(
     cache: "no-store",
     signal,
   });
+  if (res.status === 429) {
+    throw new Error("The server is busy or the data limit was reached. Please try again later.");
+  }
   if (!res.ok) {
     throw new Error(`upload HTTP ${res.status}`);
   }

@@ -84,22 +84,47 @@ func main() {
 	downloads := newTransferSlots(perIP, globalSlots, queueWait)
 	uploads := newTransferSlots(perIP, globalSlots, queueWait)
 
+	// Bandwidth budget: the slots above limit how much runs at once, this limits
+	// the total bytes moved over time. Each IP may move IP_BANDWIDTH_GB per
+	// BANDWIDTH_WINDOW (generous, because mobile carriers and offices put many
+	// people behind one IP), and GLOBAL_BANDWIDTH_GB caps the whole server. Set
+	// either to 0 to turn that budget off. Size the global one from your
+	// hosting plan's bandwidth quota; it is off by default.
+	budget := newByteBudget(
+		gbToBytes(envFloat("IP_BANDWIDTH_GB", 100)),
+		gbToBytes(envFloat("GLOBAL_BANDWIDTH_GB", 0)),
+		envDuration("BANDWIDTH_WINDOW", 24*time.Hour),
+	)
+	go budget.run(ctx)
+	log.Printf("bandwidth budget per %s: %s per IP, %s server-wide",
+		budget.window, describeGB(budget.perIP), describeGB(budget.global))
+
 	// A test sends ~5 pings, so 600/min per IP is far above normal use. HEAD and
 	// GET share one limiter.
 	pingLimit := newRateLimiter(600, 100, "too many requests, try again later")
 	api.HEAD("/ping", handlers.Ping, pingLimit)
 	api.GET("/ping", handlers.Ping, pingLimit)
-	api.GET("/download", handlers.Download, downloads.middleware())
-	api.POST("/upload", handlers.Upload, middleware.BodyLimit("128M"), uploads.middleware())
+	api.GET("/download", handlers.Download, budget.middleware(), downloads.middleware())
+	api.POST("/upload", handlers.Upload, middleware.BodyLimit("128M"), budget.middleware(), uploads.middleware())
 	api.GET("/server", handlers.ServerInfo)
 	// Returns the visitor's IP (city/ISP lookup is disabled). Rate limited to
 	// keep it cheap to call.
 	api.GET("/client-info", handlers.ClientInfoHandler, newRateLimiter(60, 20, "too many requests, try again later"))
 	// Each new visitor creates an audit row, so cap how fast IDs can be issued.
 	api.GET("/client", handlers.EnsureClient, newRateLimiter(300, 300, "too many requests, try again later"))
-	api.POST("/history", handlers.PostHistory)
-	api.GET("/history", handlers.GetHistory)
-	api.GET("/history/summary", handlers.GetHistorySummary)
+	// Every history request writes an audit row, and saves write a test row, so
+	// both a per-IP and a per-client limit apply. The per-IP bucket is the real
+	// protection, because a client id costs nothing to mint. The per-client
+	// bucket stops one noisy browser using up the allowance of everyone sharing
+	// its IP. The per-IP numbers are generous for the same shared-IP reason.
+	const historyLimitMsg = "too many requests, try again later"
+	historyReadIP := newRateLimiter(300, 100, historyLimitMsg)
+	historyReadClient := newClientRateLimiter(30, 15, historyLimitMsg)
+	historyWriteIP := newRateLimiter(120, 30, historyLimitMsg)
+	historyWriteClient := newClientRateLimiter(10, 5, historyLimitMsg)
+	api.POST("/history", handlers.PostHistory, historyWriteIP, historyWriteClient)
+	api.GET("/history", handlers.GetHistory, historyReadIP, historyReadClient)
+	api.GET("/history/summary", handlers.GetHistorySummary, historyReadIP, historyReadClient)
 
 	// Admin routes — login is public; all others require a valid JWT.
 	admin := api.Group("/admin")
@@ -139,7 +164,24 @@ func main() {
 
 // newRateLimiter allows burst requests per client IP, refilling perMinute each minute.
 func newRateLimiter(perMinute float64, burst int, message string) echo.MiddlewareFunc {
+	return newKeyedRateLimiter(perMinute, burst, message, nil)
+}
+
+// newClientRateLimiter is like newRateLimiter but keyed by the client_id cookie,
+// falling back to the IP for requests without a valid cookie.
+func newClientRateLimiter(perMinute float64, burst int, message string) echo.MiddlewareFunc {
+	return newKeyedRateLimiter(perMinute, burst, message, func(c echo.Context) (string, error) {
+		if id := handlers.ClientID(c); id != "" {
+			return "client:" + id, nil
+		}
+		return "ip:" + c.RealIP(), nil
+	})
+}
+
+// newKeyedRateLimiter groups requests by key (the client IP when key is nil).
+func newKeyedRateLimiter(perMinute float64, burst int, message string, key middleware.Extractor) echo.MiddlewareFunc {
 	return middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
+		IdentifierExtractor: key,
 		Store: middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
 			Rate:      rate.Limit(perMinute / 60.0),
 			Burst:     burst,
@@ -234,6 +276,23 @@ func envInt(key string, fallback int) int {
 		return n
 	}
 	return fallback
+}
+
+// envFloat reads a decimal setting. Unlike envInt it accepts 0, which the
+// bandwidth budgets use to mean "off".
+func envFloat(key string, fallback float64) float64 {
+	if v, err := strconv.ParseFloat(os.Getenv(key), 64); err == nil && v >= 0 {
+		return v
+	}
+	return fallback
+}
+
+// describeGB formats a byte budget for the startup log; 0 means no limit.
+func describeGB(b int64) string {
+	if b <= 0 {
+		return "unlimited"
+	}
+	return strconv.FormatFloat(float64(b)/1e9, 'f', -1, 64) + " GB"
 }
 
 func envDuration(key string, fallback time.Duration) time.Duration {

@@ -11,6 +11,9 @@ async function streamDownload(url: string, signal: AbortSignal, onBytes: (n: num
     cache: "no-store",
     signal,
   });
+  if (res.status === 429) {
+    throw new Error("The server is busy or the data limit was reached. Please try again later.");
+  }
   if (!res.ok || !res.body) {
     throw new Error(`download HTTP ${res.status}`);
   }

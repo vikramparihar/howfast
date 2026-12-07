@@ -4,6 +4,7 @@ import (
 	"math"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -15,7 +16,35 @@ const (
 	maxDownloadMbps  = 100_000 // 100 Gbps
 	maxPingMs        = 60_000
 	maxServerNameLen = 100
+
+	// One browser can keep at most this many tests inside the 30-day window.
+	// Older tests expire on their own, so a normal user never reaches it.
+	maxHistoryPerClient = 1000
+
+	// GET /api/history is paginated: the page size is capped so one request can
+	// never read an unbounded number of rows.
+	defaultHistoryPage = 50
+	maxHistoryPage     = 100
+	maxHistoryOffset   = 10_000
 )
+
+// queryInt reads an integer query parameter, using fallback when it is missing
+// or not a number, and clamping the result to [lo, hi].
+func queryInt(c echo.Context, name string, fallback, lo, hi int) int {
+	n := fallback
+	if v := c.QueryParam(name); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil {
+			n = parsed
+		}
+	}
+	if n < lo {
+		return lo
+	}
+	if n > hi {
+		return hi
+	}
+	return n
+}
 
 var allowedPhases = map[string]bool{"done": true}
 
@@ -75,6 +104,13 @@ func PostHistory(c echo.Context) error {
 	if !allowedPhases[phase] {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid phase"})
 	}
+	count, err := historyDB.CountForClient(c.Request().Context(), id)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "could not save"})
+	}
+	if count >= maxHistoryPerClient {
+		return c.JSON(http.StatusTooManyRequests, map[string]string{"error": "history is full, older tests expire after 30 days"})
+	}
 	row, err := historyDB.Insert(c.Request().Context(), id, body.DownloadMbps, body.PingMs, body.ServerName, phase)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "could not save"})
@@ -94,7 +130,8 @@ func PostHistory(c echo.Context) error {
 	return c.JSON(http.StatusCreated, row)
 }
 
-// GetHistory lists tests from the last 30 days.
+// GetHistory lists tests from the last 30 days, newest first, one page at a
+// time. Query parameters: limit (default 50, max 100) and offset (default 0).
 func GetHistory(c echo.Context) error {
 	if historyDB == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "history unavailable"})
@@ -103,12 +140,19 @@ func GetHistory(c echo.Context) error {
 	if id == "" {
 		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "missing client cookie"})
 	}
-	rows, err := historyDB.List(c.Request().Context(), id)
+	limit := queryInt(c, "limit", defaultHistoryPage, 1, maxHistoryPage)
+	offset := queryInt(c, "offset", 0, 0, maxHistoryOffset)
+	// Ask for one extra row to learn whether another page exists.
+	rows, err := historyDB.List(c.Request().Context(), id, limit+1, offset)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "could not list"})
 	}
 	if rows == nil {
 		rows = []store.SpeedTest{}
+	}
+	hasMore := len(rows) > limit
+	if hasMore {
+		rows = rows[:limit]
 	}
 	if auditDB != nil {
 		meta := auditMeta("row_count", len(rows))
@@ -122,7 +166,12 @@ func GetHistory(c echo.Context) error {
 			c.Logger().Errorf("audit history_list: %v", err)
 		}
 	}
-	return c.JSON(http.StatusOK, rows)
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"tests":    rows,
+		"limit":    limit,
+		"offset":   offset,
+		"has_more": hasMore,
+	})
 }
 
 // GetHistorySummary returns the latest scans inside the 30-day window.

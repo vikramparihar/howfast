@@ -1,5 +1,5 @@
 import { createStore } from "vuex";
-import { apiUrl } from "../config/api";
+import { apiUrl, speedUrl } from "../config/api";
 import { ensureClient, fetchSummary, saveResult, type HistoryRun, type HistorySummary } from "../lib/history";
 import type { TestConfig, WorkerUpdate } from "../lib/speedtest-types";
 import SpeedTestWorker from "../workers/speedtest.worker?worker";
@@ -37,9 +37,9 @@ export interface SpeedState {
 
 function buildTestConfig(): TestConfig {
   return {
-    downloadUrl: apiUrl("/download"),
-    uploadUrl: apiUrl("/upload"),
-    pingUrl: apiUrl("/ping"),
+    downloadUrl: speedUrl("/download"),
+    uploadUrl: speedUrl("/upload"),
+    pingUrl: speedUrl("/ping"),
     parallel: 3,
     chunkBytes: 26_214_400,
     maxDurationMs: 30_000,

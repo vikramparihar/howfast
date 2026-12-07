@@ -16,12 +16,13 @@ Run in PowerShell from the repo root:
 cd web
 $env:VITE_API_BASE_URL = "https://api.whatmyspeed.com"
 $env:VITE_SITE_URL = "https://whatmyspeed.com"
+$env:VITE_SPEED_BASE_URL = "https://speed.whatmyspeed.com:8443"
 bun install --frozen-lockfile
 bun run build
 cd ..
 ```
 
-`VITE_API_BASE_URL` and `VITE_SITE_URL` are built into the files, so they must be set before the build runs. Check that `web\dist\robots.txt` shows `https://whatmyspeed.com`.
+`VITE_API_BASE_URL`, `VITE_SITE_URL` and `VITE_SPEED_BASE_URL` are built into the files, so they must be set before the build runs. `VITE_SPEED_BASE_URL` points the download, upload and ping tests at the DNS-only speed host, so the result is not distorted by Cloudflare. Check that `web\dist\robots.txt` shows `https://whatmyspeed.com`.
 
 Requires Bun. The web app uses `bun.lock`, so use Bun, not npm, so the dependency versions match.
 
@@ -69,7 +70,7 @@ If you build on the VPS instead, the source is the git checkout in `/opt/howfast
 
 ```bash
 cd /opt/howfast/src/web
-VITE_API_BASE_URL=https://api.whatmyspeed.com VITE_SITE_URL=https://whatmyspeed.com bun run build
+VITE_API_BASE_URL=https://api.whatmyspeed.com VITE_SITE_URL=https://whatmyspeed.com VITE_SPEED_BASE_URL=https://speed.whatmyspeed.com:8443 bun run build
 sudo rm -rf /srv/howfast/web
 sudo mv /opt/howfast/src/web/dist /srv/howfast/web
 sudo chown -R root:root /srv/howfast/web

@@ -176,8 +176,16 @@ func (d *DB) Insert(ctx context.Context, clientID string, download float64, ping
 	return &row, nil
 }
 
-// List returns tests in the last 30 days, newest first.
-func (d *DB) List(ctx context.Context, clientID string) ([]SpeedTest, error) {
+// List returns up to limit tests from the last 30 days, newest first, after
+// skipping the first offset rows. A limit below 1 returns no rows, so a caller
+// can never read an unbounded history.
+func (d *DB) List(ctx context.Context, clientID string, limit, offset int) ([]SpeedTest, error) {
+	if limit < 1 {
+		return nil, nil
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	cutoff := time.Now().UTC().Add(-retention)
 	var rows *sql.Rows
 	var err error
@@ -187,14 +195,16 @@ func (d *DB) List(ctx context.Context, clientID string) ([]SpeedTest, error) {
 			FROM speed_tests
 			WHERE client_id = $1 AND tested_at >= $2
 			ORDER BY tested_at DESC
-		`, clientID, cutoff)
+			LIMIT $3 OFFSET $4
+		`, clientID, cutoff, limit, offset)
 	} else {
 		rows, err = d.sql.QueryContext(ctx, `
 			SELECT id, client_id, tested_at, download_mbps, ping_ms, server_name, phase
 			FROM speed_tests
 			WHERE client_id = ? AND tested_at >= ?
 			ORDER BY tested_at DESC
-		`, clientID, cutoff.Format(time.RFC3339Nano))
+			LIMIT ? OFFSET ?
+		`, clientID, cutoff.Format(time.RFC3339Nano), limit, offset)
 	}
 	if err != nil {
 		return nil, err
@@ -203,9 +213,27 @@ func (d *DB) List(ctx context.Context, clientID string) ([]SpeedTest, error) {
 	return d.scanTests(rows)
 }
 
+// CountForClient returns how many tests the client has inside the 30-day window.
+func (d *DB) CountForClient(ctx context.Context, clientID string) (int, error) {
+	cutoff := time.Now().UTC().Add(-retention)
+	var n int
+	var err error
+	if d.dialect == dialectPostgres {
+		err = d.sql.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM speed_tests WHERE client_id = $1 AND tested_at >= $2
+		`, clientID, cutoff).Scan(&n)
+	} else {
+		err = d.sql.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM speed_tests WHERE client_id = ? AND tested_at >= ?
+		`, clientID, cutoff.Format(time.RFC3339Nano)).Scan(&n)
+	}
+	return n, err
+}
+
 // Summarize builds comparison stats from the newest scans inside the 30-day window.
 func (d *DB) Summarize(ctx context.Context, clientID string) (*Summary, error) {
-	tests, err := d.List(ctx, clientID)
+	// Only the newest scanWindow tests are used, so only those are read.
+	tests, err := d.List(ctx, clientID, scanWindow, 0)
 	if err != nil {
 		return nil, err
 	}

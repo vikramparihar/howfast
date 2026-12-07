@@ -14,6 +14,7 @@ Domains (replace with yours):
 - Web app: `whatmyspeed.com`
 - API: `api.whatmyspeed.com`
 - Admin panel: `admin.whatmyspeed.com`
+- Speed test: `speed.whatmyspeed.com`, on port 8443 and **not** behind Cloudflare, so results show the real line speed
 
 ## DNS (Cloudflare)
 
@@ -24,6 +25,9 @@ In the Cloudflare DNS panel for `whatmyspeed.com`, create these `A` records poin
 | `@` (the bare domain) | A | `<VPS_IP>` | On (orange cloud) |
 | `api` | A | `<VPS_IP>` | On (orange cloud) |
 | `admin` | A | `<VPS_IP>` | On (orange cloud) |
+| `speed` | A | `<VPS_IP>` | **Off (grey cloud, DNS only)** |
+
+The `speed` record must be grey. Caddy gets its Let's Encrypt certificate for it on first start, which needs this record to resolve to the VPS.
 
 Set **SSL/TLS → Full (strict)** for the zone. See [SERVER.md](SERVER.md), step 6.4.
 

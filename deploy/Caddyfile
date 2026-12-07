@@ -152,6 +152,42 @@
 	}
 }
 
+# Speed test (DNS only, NOT behind Cloudflare) ------------------------------
+# Traffic here goes straight from the visitor to this server, so the result is
+# the real line speed. Cloudflare would measure its own edge instead.
+#
+# The certificate is a public Let's Encrypt certificate, not the Origin CA one,
+# because browsers do not trust the Origin CA outside Cloudflare. Caddy obtains
+# it automatically over HTTP on port 80, so port 80 must stay open. The site uses
+# port 8443 so the rest of the port 443 stays restricted to Cloudflare.
+#
+# Only the three test paths are served. Everything else is a 404, so this host
+# cannot be used as a general API. No `encode`: the download is random bytes.
+{$SPEED_DOMAIN:speed.whatmyspeed.com}:8443 {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	log
+
+	@speed path /api/download /api/upload /api/ping
+	handle @speed {
+		request_body {
+			max_size 130MB
+		}
+		# Cloudflare is not in front of this host, so the client IP is the
+		# connection's own address.
+		reverse_proxy {$API_UPSTREAM:127.0.0.1:8080} {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}
+
 # Superadmin -----------------------------------------------------------------
 
 {$ADMIN_DOMAIN:admin.whatmyspeed.com} {

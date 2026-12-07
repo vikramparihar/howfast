@@ -18,8 +18,8 @@ Domains (replace with yours if they differ):
 sudo apt update && sudo apt -y upgrade
 
 sudo ufw allow OpenSSH
-sudo ufw allow 80/tcp
-sudo ufw allow 443
+sudo ufw allow 80/tcp      # Let's Encrypt challenge for the speed-test host
+sudo ufw allow 8443/tcp    # speed-test host (DNS only). The Cloudflare-only rule for 443 is in step 6.5
 sudo ufw enable
 
 # Create the app user with sudo rights, then log in as this user from now on
@@ -122,7 +122,7 @@ Rules for the file:
 - Quotes are optional. If a value is wrapped in matching quotes, they are removed.
 - `ADDR` is always forced to `127.0.0.1:8080` by `ecosystem.config.cjs`, whatever this file says.
 - Do not set `APP_ENV=development`.
-- The speed-test limits (`MAX_TRANSFERS_PER_IP`, `MAX_CONCURRENT_TRANSFERS`, `TRANSFER_QUEUE_WAIT`) are optional. Add them only if you need different values.
+- The speed-test limits (`MAX_TRANSFERS_PER_IP`, `MAX_CONCURRENT_TRANSFERS`, `TRANSFER_QUEUE_WAIT`) and the bandwidth budget (`IP_BANDWIDTH_GB`, `GLOBAL_BANDWIDTH_GB`, `BANDWIDTH_WINDOW`) are optional. Add them only if you need different values. See "Limit speed-test bandwidth" below.
 
 ---
 ## 5. Run the API with PM2
@@ -210,6 +210,60 @@ curl -sk --resolve api.whatmyspeed.com:443:127.0.0.1 -o /dev/null -w "%{http_cod
 ```
 
 The first command should print `{"status":"ok"}`. The second should print the same JSON followed by `(200)`. The third should print `404`.
+
+---
+
+## Limit speed-test bandwidth
+
+Speed tests move a lot of data (roughly 100 MB per test on a 100 Mbps connection and about 1 GB on 1 Gbps), so repeated use of the public test endpoints can use up your hosting plan's bandwidth. Three layers limit it:
+
+1. **Concurrency limits.** On by default. `MAX_TRANSFERS_PER_IP` and `MAX_CONCURRENT_TRANSFERS` bound how many transfers run at once.
+2. **Bandwidth budget.** Built into the API and on by default for each IP. It counts the bytes actually moved and refuses new transfers with `429` when a budget is used up. A test that is already running is never cut off.
+
+   | Setting | Default | Meaning |
+   | --- | --- | --- |
+   | `IP_BANDWIDTH_GB` | `100` | Data per IP address per window. Keep it generous, because many people can share one IP (mobile carriers, offices). |
+   | `GLOBAL_BANDWIDTH_GB` | `0` (off) | Data for the whole server per window. This is your real cost control. |
+   | `BANDWIDTH_WINDOW` | `24h` | How long a budget lasts before it resets. |
+
+   Set `GLOBAL_BANDWIDTH_GB` from your plan's quota. Ask your provider whether overage is billed. Once the global budget is used up, tests stop working for everyone until the window resets, so set it as a safety net above your normal daily use, not as a tight cap. For example, add this line to `/opt/howfast/server/.env`, then apply it with the command in step 5:
+
+   ```ini
+   GLOBAL_BANDWIDTH_GB=500
+   ```
+
+   The counters are in memory, so they reset when the API restarts. The startup log shows the active budgets: `pm2 logs howfast-server --lines 30 --nostream`.
+
+3. **Edge rule (not used for speed tests).** Speed-test traffic goes to `speed.whatmyspeed.com:8443`, which is not behind Cloudflare, so a Cloudflare rate-limiting rule cannot see it. The per-IP and global budgets above are what limit it. Cloudflare rules still apply to `api.whatmyspeed.com`, which is proxied.
+
+> **Note:** the speed-test host is open to the internet on port 8443, so its only protection is the Go server's own limits (concurrency, per-IP and global bandwidth budgets). Set `GLOBAL_BANDWIDTH_GB` for that reason. Results are accurate because traffic does not pass through Cloudflare.
+
+---
+
+## 6.5 Allow only Cloudflare to reach port 443
+
+Cloudflare protects the site only if visitors cannot skip it. If port 443 is open to everyone, anyone who finds the VPS IP can send requests straight to Caddy. That bypasses Cloudflare's rate limits, firewall, and Cloudflare Access on the admin panel. Open port 443 to Cloudflare's addresses only. The speed-test host uses port 8443, which stays open to everyone, so it is not affected by this rule:
+
+```bash
+for ip in $(curl -s https://www.cloudflare.com/ips-v4) $(curl -s https://www.cloudflare.com/ips-v6); do
+  sudo ufw allow from "$ip" to any port 443 proto tcp comment 'Cloudflare'
+done
+sudo ufw delete allow 443
+sudo ufw status numbered
+```
+
+The list must contain the Cloudflare ranges and no general `443` rule. SSH, port 80 and port 8443 are not affected. Check from a computer that is not on Cloudflare (this should time out, not answer):
+
+```bash
+curl -sk --max-time 8 -H "Host: whatmyspeed.com" https://129.121.184.109/ -o /dev/null -w "%{http_code}\n"
+```
+
+Visiting `https://whatmyspeed.com` in a browser must still work. The checks on the server itself (`--resolve ... 127.0.0.1`) are not affected by `ufw`.
+
+Notes:
+- Keep port 80 open. Caddy uses it to get and renew the Let's Encrypt certificate for `speed.whatmyspeed.com`. Port 80 only redirects or answers the challenge; it serves no site content. Do not close it.
+- Cloudflare's address list changes rarely. Run the loop again when Cloudflare announces a change at <https://www.cloudflare.com/ips/>. Existing rules are skipped.
+- Anyone with their own Cloudflare account can still send traffic from Cloudflare addresses. For strict protection, also enable **Authenticated Origin Pulls** in Cloudflare SSL/TLS, Origin Server.
 
 ---
 

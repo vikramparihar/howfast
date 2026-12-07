@@ -61,6 +61,24 @@ In a browser, open `https://admin.whatmyspeed.com`, sign in with `ADMIN_USER` an
 
 Repeat steps 1 to 3. No Caddy restart is needed.
 
+## 6. Put Cloudflare Access in front (recommended)
+
+The admin token is kept in the browser's `localStorage`, where JavaScript running on the admin page could read it. The strict Content-Security-Policy, the 2-hour token life, and logout revocation limit that risk. For a panel with a single operator, the best extra protection is a login in front of the whole hostname. Cloudflare Access does this with no code changes, and it is free for small teams.
+
+1. In the Cloudflare dashboard, open **Zero Trust**. The first time, choose the Free plan and pick a team name.
+2. Go to **Access**, then **Applications**, then **Add an application**, and choose **Self-hosted**.
+3. Set the application domain to `admin.whatmyspeed.com` with no path, so that `/api/admin/*` is covered as well as the pages.
+4. Add a policy with the action **Allow** and the rule **Emails**, and enter your own email address (add a second one as a backup). The default login method, a one-time PIN sent by email, is fine.
+5. Set the session length (for example 24 hours) and save.
+
+Visitors now sign in with Cloudflare first, then with `ADMIN_USER` and `ADMIN_PASS` as before. The panel's calls to `/api/admin/*` go to its own hostname, so they carry the Access cookie and keep working.
+
+Check: open `https://admin.whatmyspeed.com` in a private window. You should see the Cloudflare Access sign-in page. `curl -s -o /dev/null -w "%{http_code}\n" https://admin.whatmyspeed.com/api/admin/stats` should no longer print `401`; it prints a redirect (`302`) or `403` from Cloudflare. The `--resolve` checks in step 4 go straight to Caddy, so they are not affected by Access.
+
+Access only helps if visitors cannot go around Cloudflare. Follow "Allow only Cloudflare to reach port 443" in [SERVER.md](SERVER.md) so that the VPS IP cannot be used directly.
+
+Moving the token to an `HttpOnly` cookie is not recommended here. It would need CSRF protection on every admin write route, and Access gives a stronger gate with no code.
+
 ---
 
 ## Alternative: build on the server
