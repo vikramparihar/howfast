@@ -89,7 +89,7 @@ func (t *transferSlots) middleware() echo.MiddlewareFunc {
 			ctx, cancel := context.WithTimeout(c.Request().Context(), t.wait)
 			defer cancel()
 
-			release, ok := t.acquire(ctx, c.RealIP())
+			release, ok := t.acquire(ctx, clientKey(c.RealIP()))
 			if !ok {
 				c.Response().Header().Set("Retry-After", "5")
 				return c.JSON(http.StatusTooManyRequests, map[string]string{"error": "server busy, try again"})

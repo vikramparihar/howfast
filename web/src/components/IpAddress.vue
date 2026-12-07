@@ -75,6 +75,7 @@ async function copyIp() {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  max-width: 100%;
   font-size: 0.8rem;
   color: var(--muted, #5c5c5c);
   user-select: none;
@@ -90,6 +91,10 @@ async function copyIp() {
   color: var(--fg, #141414);
   user-select: all;
   cursor: text;
+  /* IPv6 addresses have no spaces, so let them break anywhere on narrow screens. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
 .copy-btn {

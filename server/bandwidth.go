@@ -162,7 +162,7 @@ func (b *byteBudget) middleware() echo.MiddlewareFunc {
 			return next
 		}
 		return func(c echo.Context) error {
-			ip := c.RealIP()
+			ip := clientKey(c.RealIP())
 			if ok, retry := b.allow(ip); !ok {
 				c.Response().Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
 				return c.JSON(http.StatusTooManyRequests, map[string]string{

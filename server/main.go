@@ -174,12 +174,20 @@ func newClientRateLimiter(perMinute float64, burst int, message string) echo.Mid
 		if id := handlers.ClientID(c); id != "" {
 			return "client:" + id, nil
 		}
-		return "ip:" + c.RealIP(), nil
+		return "ip:" + clientKey(c.RealIP()), nil
 	})
+}
+
+// ipKey groups requests by client IP (IPv6 by /64, see clientKey).
+func ipKey(c echo.Context) (string, error) {
+	return clientKey(c.RealIP()), nil
 }
 
 // newKeyedRateLimiter groups requests by key (the client IP when key is nil).
 func newKeyedRateLimiter(perMinute float64, burst int, message string, key middleware.Extractor) echo.MiddlewareFunc {
+	if key == nil {
+		key = ipKey
+	}
 	return middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
 		IdentifierExtractor: key,
 		Store: middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
